@@ -16,6 +16,12 @@ struct context {
   uint64 s9;
   uint64 s10;
   uint64 s11;
+  
+   //  store FPU registers f0..f31 (64-bit each for RV64)
+  // Saved/restored by swtch.S to preserve FPU state across context switches.
+  uint64 f[32];
+
+  
 };
 
 // Per-CPU state.
@@ -101,6 +107,13 @@ struct proc {
   pagetable_t pagetable;       // User page table
   struct trapframe *trapframe; // data page for trampoline.S
   struct context context;      // swtch() here to run process
+  
+  
+  //  to track usage:
+  int used_fpu;     // 0 = not yet used, 1 = used (optionally used)
+  // store fcsr 
+  uint64 fcsr;
+  
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)

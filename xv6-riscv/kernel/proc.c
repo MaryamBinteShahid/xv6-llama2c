@@ -145,6 +145,13 @@ found:
   memset(&p->context, 0, sizeof(p->context));
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
+  
+  // Initialize FPU state (for eager save/restore)
+  for (int i = 0; i < 32; i++)
+    p->context.f[i] = 0;     // clear all FP registers
+
+  p->fcsr = 0;               // clear FP control/status register
+  p->used_fpu = 0;           // mark FPU as unused initially
 
   return p;
 }

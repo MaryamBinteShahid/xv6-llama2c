@@ -70,8 +70,12 @@ usertrap(void)
     // ok
   } else if((r_scause() == 15 || r_scause() == 13) &&
             vmfault(p->pagetable, r_stval(), (r_scause() == 13)? 1 : 0) != 0) {
-    // page fault on lazily-allocated page
-  } else {
+    
+  } else if (r_scause() == 7) {
+    // FPU-related illegal instruction trap0 shouldnt happen in eager mode
+    printf("FPU Exception: Unexpected FPU trap in eager mode (pid=%d)\n", p->pid);
+    setkilled(p);
+  } else {     // page fault on lazily-allocated page
     printf("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
     printf("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());
     setkilled(p);

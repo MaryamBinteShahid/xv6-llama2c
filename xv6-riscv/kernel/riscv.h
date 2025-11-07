@@ -347,6 +347,18 @@ sfence_vma()
 typedef uint64 pte_t;
 typedef uint64 *pagetable_t; // 512 PTEs
 
+                                           //adding helpers to read and write fcsr
+static inline void w_fcsr(uint64 x) {
+  asm volatile("csrw fcsr, %0" : : "r" (x));
+}
+
+static inline uint64 r_fcsr() {
+  uint64 x;
+  asm volatile("csrr %0, fcsr" : "=r" (x));
+  return x;
+}
+
+
 #endif // __ASSEMBLER__
 
 #define PGSIZE 4096 // bytes per page

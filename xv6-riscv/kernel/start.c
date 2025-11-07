@@ -43,6 +43,16 @@ start()
   // keep each CPU's hartid in its tp register, for cpuid().
   int id = r_mhartid();
   w_tp(id);
+  
+  // Enable FPU in mstatus
+uint64 mstatus;
+asm volatile("csrr %0, mstatus" : "=r" (mstatus));
+mstatus |= (1 << 13); // FS bits: mark FPU as initial (0b01 << 13)
+asm volatile("csrw mstatus, %0" : : "r" (mstatus));
+
+// Initialize FCSR (Floating Control and Status Register)
+w_fcsr(0); // clear any floating exceptions
+
 
   // switch to supervisor mode and jump to main().
   asm volatile("mret");

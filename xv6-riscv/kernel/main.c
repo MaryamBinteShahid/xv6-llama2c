@@ -10,6 +10,12 @@ volatile static int started = 0;
 void
 main()
 {
+  printf("FPU test init...\n");
+  w_fcsr(0);
+  uint64 val = r_fcsr();
+  printf("FPU enabled, fcsr = %ld\n", val);
+
+
   if(cpuid() == 0){
     consoleinit();
 #if defined(LAB_LOCK)
