@@ -144,7 +144,7 @@ $K/%.o: $K/%.S
 tags: $(OBJS)
 	etags kernel/*.S kernel/*.c
 
-ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o
+ULIB = user/ulib.o user/usys.o user/printf.o user/umalloc.o user/stringlib.o
 
 ifeq ($(LAB),lock)
 ULIB += $U/statistics.o
@@ -196,7 +196,8 @@ UPROGS=\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
-    $U/_fputest\
+        $U/_fputest\
+        $U/_test_string\
 	$U/_test_math\
 
 
