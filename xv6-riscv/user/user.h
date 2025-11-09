@@ -1,3 +1,13 @@
+#ifndef XV6_STDINT
+#define XV6_STDINT
+
+typedef unsigned int uint;
+
+#endif
+
+
+
+
 #ifdef LAB_MMAP
 typedef unsigned long size_t;
 typedef long int off_t;
