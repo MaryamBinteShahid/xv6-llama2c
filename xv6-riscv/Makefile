@@ -196,10 +196,11 @@ UPROGS=\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
-        $U/_fputest\
-        $U/_test_string\
+    $U/_fputest\
 	$U/_test_math\
 	$U/_test_stdlib\
+	$U/_test_string\
+	$U/_test_milestone\
 
 ifeq ($(LAB),util)
 UPROGS += \
