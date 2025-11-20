@@ -20,6 +20,7 @@ struct context {
    //  store FPU registers f0..f31 (64-bit each for RV64)
   // Saved/restored by swtch.S to preserve FPU state across context switches.
   uint64 f[32];
+  uint64 fcsr;
 
   
 };

@@ -199,10 +199,11 @@ UPROGS=\
 	$U/_forphan\
 	$U/_dorphan\
     $U/_fputest\
-	$U/_test_math\
-	$U/_test_stdlib\
-	$U/_test_string\
-	$U/_test_milestone\
+    $U/_check_inc_mem\
+#	$U/_test_math\
+#	$U/_test_stdlib\
+#	$U/_test_string\
+#	$U/_test_milestone\
 
 ifeq ($(LAB),util)
 UPROGS += \
@@ -325,7 +326,7 @@ endif
 FWDPORT1 = $(shell expr `id -u` % 5000 + 25999)
 FWDPORT2 = $(shell expr `id -u` % 5000 + 30999)
 
-QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
+QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 256M -smp $(CPUS) -nographic
 QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0

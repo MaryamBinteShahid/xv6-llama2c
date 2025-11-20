@@ -40,6 +40,8 @@ char* sys_sbrk(int,int);
 int pause(int);
 int uptime(void);
 #ifdef LAB_NET
+typedef unsigned short uint16;
+typedef unsigned int   uint32;
 int bind(uint16);
 int unbind(uint16);
 int send(uint16, uint32, uint16, char *, uint32);

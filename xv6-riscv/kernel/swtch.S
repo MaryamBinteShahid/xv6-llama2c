@@ -61,6 +61,10 @@ swtch:
     fsd f29, 232(t0)
     fsd f30, 240(t0)
     fsd f31, 248(t0)
+    
+    addi t1,t0,256
+    frcsr t2
+    sd t2, 0(t1)
 
     
 
@@ -114,6 +118,10 @@ swtch:
     fld f29, 232(t0)
     fld f30, 240(t0)
     fld f31, 248(t0)
+    
+    addi t1,t0, 256
+    ld t2, 0(t1)
+    fscsr t2
         
         ret
 
