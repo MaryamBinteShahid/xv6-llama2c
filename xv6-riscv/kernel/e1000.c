@@ -93,32 +93,109 @@ e1000_init(uint32 *xregs)
 int
 e1000_transmit(char *buf, int len)
 {
-  //
-  // Your code here.
-  //
-  // buf contains an ethernet frame; program it into
-  // the TX descriptor ring so that the e1000 sends it. Stash
-  // a pointer so that it can be freed after send completes.
-  //
-  // return 0 on success.
-  // return -1 on failure (e.g., there is no descriptor available)
-  // so that the caller knows to free buf.
-  //
+  acquire(&e1000_lock);
 
-  
+  // 1. Get the current TX ring index
+  uint32 index = regs[E1000_TDT];
+
+  // 2. Get the descriptor at that index
+  struct tx_desc *desc = &tx_ring[index];
+
+  // 3. If this descriptor is not DD (done), ring is full
+  if (!(desc->status & E1000_TXD_STAT_DD)) {
+    release(&e1000_lock);
+    return -1;
+  }
+
+  // 4. Free any previous buffer that was associated with this descriptor
+  //    (desc->addr is a kernel-allocated buffer from previous transmit)
+  if (desc->addr) {
+    kfree((char *)desc->addr);
+    desc->addr = 0;
+  }
+
+  // 5. Install the new buffer
+  desc->addr = (uint64)buf;
+  desc->length = len;
+
+  // Set command flags (Report Status, End Of Packet)
+  desc->cmd = E1000_TXD_CMD_RS | E1000_TXD_CMD_EOP;
+
+  // Clear status so E1000 will process
+  desc->status = 0;
+
+  // Make sure descriptor writes are visible before updating TDT
+  __sync_synchronize();
+
+  // 6. Update the Transmit Descriptor Tail register (advance)
+  regs[E1000_TDT] = (index + 1) % TX_RING_SIZE;
+
+  release(&e1000_lock);
   return 0;
 }
 
 static void
 e1000_recv(void)
 {
-  //
-  // Your code here.
-  //
-  // Check for packets that have arrived from the e1000
-  // Create and deliver a buf for each packet (using net_rx()).
-  //
+  // No locks needed here: interrupt handler already prevents re-entry.
 
+  // Start index is the next descriptor after RDT
+  uint32 start = (regs[E1000_RDT] + 1) % RX_RING_SIZE;
+  uint32 idx = start;
+  int processed = 0;
+
+  while (1) {
+    struct rx_desc *desc = &rx_ring[idx];
+
+    // If descriptor hasn't been written back (DD), stop
+    if (!(desc->status & E1000_RXD_STAT_DD))
+      break;
+
+    // Get packet length
+    int len = desc->length;
+    char *pktbuf = (char *)desc->addr;
+
+    if (pktbuf && len > 0) {
+      // Deliver packet to network stack
+      net_rx(pktbuf, len);
+    } else {
+      // Shouldn't happen, but drop
+      if (pktbuf)
+        kfree(pktbuf);
+    }
+
+    // Allocate a fresh buffer for this descriptor
+    char *new_buf = kalloc();
+    if (new_buf) {
+      // initialize it to zero 
+      // memset(new_buf, 0, PGSIZE);
+      desc->addr = (uint64)new_buf;
+    } else {
+      // If allocation fails, leave the old buffer as-is.
+      // The old buffer was passed to net_rx already; we must not free it here.
+      // To avoid permanently losing this descriptor, set addr to 0 and let the
+      // system attempt to refill later.
+      desc->addr = 0;
+     
+    }
+
+    // Clear descriptor status and length for reuse
+    desc->status = 0;
+    desc->length = 0;
+
+    // Advance
+    idx = (idx + 1) % RX_RING_SIZE;
+    processed++;
+  }
+
+  // If we processed some descriptors, update RDT to last processed index
+  if (processed > 0) {
+    // last processed index is (start + processed - 1) modulo RX_RING_SIZE
+    uint32 last = (start + processed - 1) % RX_RING_SIZE;
+    // Ensure memory operations are committed before updating RDT
+    __sync_synchronize();
+    regs[E1000_RDT] = last;
+  }
 }
 
 void
