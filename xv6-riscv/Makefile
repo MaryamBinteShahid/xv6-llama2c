@@ -200,6 +200,7 @@ UPROGS=\
 	$U/_dorphan\
     $U/_fputest\
     $U/_check_inc_mem\
+    $U/_sha256\
 #	$U/_test_math\
 #	$U/_test_stdlib\
 #	$U/_test_string\
@@ -333,7 +334,7 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 
 ifeq ($(LAB),net)
 QEMUOPTS += -netdev user,id=net0,hostfwd=udp::$(FWDPORT1)-:2000,hostfwd=udp::$(FWDPORT2)-:2001 -object filter-dump,id=net0,netdev=net0,file=packets.pcap
-QEMUOPTS += -device e1000,netdev=net0,bus=pcie.0
+QEMUOPTS += -device e1000,netdev=net0,bus=pcie.0,romfile=""
 endif
 
 # makes a new fs.img
