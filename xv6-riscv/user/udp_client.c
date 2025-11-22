@@ -128,7 +128,7 @@ char* download_file(int file_id, struct file_metadata *meta) {
     printf("Starting download of file %d, size=%d\n", file_id, meta->file_size);
     
     // FIX: Add validation to prevent page faults
-    if (meta->file_size <= 0 || meta->file_size > 10000000) {
+    if (meta->file_size <= 0 || meta->file_size > 100000000) {
         printf("Invalid file size: %d\n", meta->file_size);
         return 0;
     }
@@ -307,3 +307,4 @@ char* fetch_tokenizer(uint *size_out) {
     *size_out = meta.file_size;
     return data;
 }
+

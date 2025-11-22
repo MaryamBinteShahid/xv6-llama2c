@@ -26,7 +26,7 @@ FILE_TOKENIZER = 1
 PACKET_SIZE = 1024  # 1KB per data packet
 
 class FileServer:
-    def __init__(self, host='localhost', port=9999, weights_file='stories15M.bin', tokenizer_file='tokenizer.bin'):
+    def __init__(self, host='0.0.0.0', port=9999, weights_file='stories15M.bin', tokenizer_file='tokenizer.bin'):
         self.host = host
         self.port = port
         self.weights_file = weights_file
