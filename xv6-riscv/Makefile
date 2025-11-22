@@ -152,10 +152,21 @@ ifeq ($(LAB),lock)
 ULIB += $U/statistics.o
 endif
 
-_%: %.o $(ULIB) $U/user.ld
+# FIXED PATTERN RULE - handles programs in user/ directory
+$U/_%: $U/%.o $(ULIB) $U/user.ld
 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
-	$(OBJDUMP) -S $@ > $*.asm
-	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $*.sym
+	$(OBJDUMP) -S $@ > $U/$*.asm
+	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $U/$*.sym
+
+# SPECIAL RULE FOR UDP_TEST - includes sha256.o and udp_client.o
+$U/_udp_test: $U/udp_test.o $U/udp_client.o $U/sha256.o $(ULIB)
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $U/udp_test.o $U/udp_client.o $U/sha256.o $(ULIB)
+	$(OBJDUMP) -S $@ > $U/udp_test.asm
+
+# SPECIAL RULE FOR SHA256_TEST - includes sha256.o
+$U/_sha256_test: $U/sha256_test.o $U/sha256.o $(ULIB)
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $U/sha256_test.o $U/sha256.o $(ULIB)
+	$(OBJDUMP) -S $@ > $U/sha256_test.asm
 
 $U/usys.S : $U/usys.pl
 	perl $U/usys.pl > $U/usys.S
@@ -198,9 +209,10 @@ UPROGS=\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
-    $U/_fputest\
-    $U/_check_inc_mem\
-    $U/_sha256\
+    	$U/_fputest\
+    	$U/_check_inc_mem\
+    	$U/_udp_test\
+    	$U/_sha256_test\
 #	$U/_test_math\
 #	$U/_test_stdlib\
 #	$U/_test_string\
