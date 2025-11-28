@@ -214,6 +214,7 @@ UPROGS=\
     	$U/_udp_test\
     	$U/_sha256_test\
 		$U/_check_rdtime\
+        $U/_llm\
 #	$U/_test_math\
 #	$U/_test_stdlib\
 #	$U/_test_string\

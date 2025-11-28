@@ -2,6 +2,7 @@
     "files.associations": {
         "unistd.h": "c",
         "user.h": "c",
-        "fcntl.h": "c"
+        "fcntl.h": "c",
+        "xv6_math.h": "c"
     }
 }
