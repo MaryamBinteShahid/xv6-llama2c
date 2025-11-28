@@ -107,3 +107,10 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+//rdtime
+uint64
+sys_gettime(void)
+{
+  return rdtime();
+}

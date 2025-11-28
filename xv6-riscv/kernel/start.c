@@ -54,6 +54,9 @@ asm volatile("csrw mstatus, %0" : : "r" (mstatus));
 w_fcsr(0); // clear any floating exceptions
 
 
+// allow S-mode to use time
+w_mcounteren(0xffffffff);
+
   // switch to supervisor mode and jump to main().
   asm volatile("mret");
 }

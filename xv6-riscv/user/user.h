@@ -39,6 +39,7 @@ int getpid(void);
 char* sys_sbrk(int,int);
 int pause(int);
 int uptime(void);
+int gettime(void);
 #ifdef LAB_NET
 typedef unsigned short uint16;
 typedef unsigned int   uint32;

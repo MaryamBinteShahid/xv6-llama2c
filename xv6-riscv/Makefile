@@ -213,6 +213,7 @@ UPROGS=\
     	$U/_check_inc_mem\
     	$U/_udp_test\
     	$U/_sha256_test\
+		$U/_check_rdtime\
 #	$U/_test_math\
 #	$U/_test_stdlib\
 #	$U/_test_string\
@@ -343,6 +344,7 @@ QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 256M -smp $(CPUS) -nogr
 QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+QEMUOPTS += -icount shift=0
 
 ifeq ($(LAB),net)
 QEMUOPTS += -netdev user,id=net0,hostfwd=udp::$(FWDPORT1)-:2000,hostfwd=udp::$(FWDPORT2)-:2001 -object filter-dump,id=net0,netdev=net0,file=packets.pcap

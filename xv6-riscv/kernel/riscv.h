@@ -358,6 +358,15 @@ static inline uint64 r_fcsr() {
   return x;
 }
 
+//rdtime
+static inline uint64
+rdtime()
+{
+  uint64 x;
+  asm volatile("rdtime %0" : "=r" (x));
+  return x;
+}
+
 
 #endif // __ASSEMBLER__
 
