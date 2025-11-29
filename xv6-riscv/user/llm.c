@@ -214,18 +214,42 @@ typedef struct {
 
 // ---------- runstate allocation ----------
 
+// In malloc_run_state function, replace all calloc calls:
 void malloc_run_state(RunState* s, Config* p) {
     int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;
-    s->x = calloc(p->dim, sizeof(float));
-    s->xb = calloc(p->dim, sizeof(float));
-    s->xb2 = calloc(p->dim, sizeof(float));
-    s->hb = calloc(p->hidden_dim, sizeof(float));
-    s->hb2 = calloc(p->hidden_dim, sizeof(float));
-    s->q = calloc(p->dim, sizeof(float));
-    s->key_cache = calloc(p->n_layers * p->seq_len * kv_dim, sizeof(float));
-    s->value_cache = calloc(p->n_layers * p->seq_len * kv_dim, sizeof(float));
-    s->att = calloc(p->n_heads * p->seq_len, sizeof(float));
-    s->logits = calloc(p->vocab_size, sizeof(float));
+    
+    // Replace calloc with malloc + memset for zero initialization
+    s->x = malloc(p->dim * sizeof(float));
+    memset(s->x, 0, p->dim * sizeof(float));
+    
+    s->xb = malloc(p->dim * sizeof(float));
+    memset(s->xb, 0, p->dim * sizeof(float));
+    
+    s->xb2 = malloc(p->dim * sizeof(float));
+    memset(s->xb2, 0, p->dim * sizeof(float));
+    
+    s->hb = malloc(p->hidden_dim * sizeof(float));
+    memset(s->hb, 0, p->hidden_dim * sizeof(float));
+    
+    s->hb2 = malloc(p->hidden_dim * sizeof(float));
+    memset(s->hb2, 0, p->hidden_dim * sizeof(float));
+    
+    s->q = malloc(p->dim * sizeof(float));
+    memset(s->q, 0, p->dim * sizeof(float));
+    
+    int key_cache_size = p->n_layers * p->seq_len * kv_dim;
+    s->key_cache = malloc(key_cache_size * sizeof(float));
+    memset(s->key_cache, 0, key_cache_size * sizeof(float));
+    
+    s->value_cache = malloc(key_cache_size * sizeof(float));
+    memset(s->value_cache, 0, key_cache_size * sizeof(float));
+    
+    s->att = malloc(p->n_heads * p->seq_len * sizeof(float));
+    memset(s->att, 0, p->n_heads * p->seq_len * sizeof(float));
+    
+    s->logits = malloc(p->vocab_size * sizeof(float));
+    memset(s->logits, 0, p->vocab_size * sizeof(float));
+    
     if (!s->x || !s->xb || !s->xb2 || !s->hb || !s->hb2 || !s->q
      || !s->key_cache || !s->value_cache || !s->att || !s->logits) {
         xputs(2, "malloc failed!\n");
