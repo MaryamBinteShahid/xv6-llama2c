@@ -168,6 +168,12 @@ $U/_sha256_test: $U/sha256_test.o $U/sha256.o $(ULIB)
 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $U/sha256_test.o $U/sha256.o $(ULIB)
 	$(OBJDUMP) -S $@ > $U/sha256_test.asm
 
+# SPECIAL RULE FOR LLM — includes udp_client.o and sha256.o
+$U/_llm: $U/llm.o $U/udp_client.o $U/sha256.o $(ULIB)
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $U/llm.o $U/udp_client.o $U/sha256.o $(ULIB)
+	$(OBJDUMP) -S $@ > $U/llm.asm
+
+
 $U/usys.S : $U/usys.pl
 	perl $U/usys.pl > $U/usys.S
 
@@ -214,6 +220,9 @@ UPROGS=\
     	$U/_udp_test\
     	$U/_sha256_test\
 		$U/_check_rdtime\
+	#$U/_xv6_math\
+	#$U/_stringlib\
+	#$U/_xv6_stdlib\
         $U/_llm\
 #	$U/_test_math\
 #	$U/_test_stdlib\
