@@ -1,4 +1,3 @@
-
 # To compile and run with a lab solution, set the lab name in conf/lab.mk
 # (e.g., LAB=util).  Run make grade to test solution with the lab's
 # grade script (e.g., grade-lab-util).
@@ -50,14 +49,12 @@ OBJS += \
 	$K/sprintf.o
 endif
 
-
 ifeq ($(LAB),net)
 OBJS += \
 	$K/e1000.o \
 	$K/net.o \
 	$K/pci.o
 endif
-
 
 # riscv64-unknown-elf- or riscv64-linux-gnu-
 # perhaps in /opt/riscv/bin
@@ -73,10 +70,10 @@ TOOLPREFIX := $(shell if riscv64-unknown-elf-objdump -i 2>&1 | grep 'elf64-big' 
 	then echo 'riscv64-linux-gnu-'; \
 	elif riscv64-unknown-linux-gnu-objdump -i 2>&1 | grep 'elf64-big' >/dev/null 2>&1; \
 	then echo 'riscv64-unknown-linux-gnu-'; \
-	else echo "***" 1>&2; \
+	else echo "*" 1>&2; \
 	echo "*** Error: Couldn't find a riscv64 version of GCC/binutils." 1>&2; \
 	echo "*** To turn off this error, run 'gmake TOOLPREFIX= ...'." 1>&2; \
-	echo "***" 1>&2; exit 1; fi)
+	echo "*" 1>&2; exit 1; fi)
 endif
 
 QEMU = qemu-system-riscv64
@@ -88,7 +85,6 @@ LD = $(TOOLPREFIX)ld
 OBJCOPY = $(TOOLPREFIX)objcopy
 OBJDUMP = $(TOOLPREFIX)objdump
 
-CFLAGS = -Wall -Werror -O -fno-omit-frame-pointer -ggdb -gdwarf-2
 CFLAGS = -Wall -Werror -Wno-unknown-attributes -O -fno-omit-frame-pointer -ggdb -gdwarf-2
 
 XCFLAGS += -DSOL_COW -DLAB_COW
@@ -144,9 +140,9 @@ $K/%.o: $K/%.S
 	$(CC) -g -c -o $@ $<
 
 tags: $(OBJS)
-	etags kernel/*.S kernel/*.c
+	etags kernel/.S kernel/.c
 
-ULIB = user/ulib.o user/usys.o user/printf.o user/umalloc.o user/stringlib.o user/xv6_stdlib.o user/xv6_math.o
+ULIB = user/ulib.o user/usys.o user/printf.o user/umalloc.o user/stringlib.o user/xv6_math.o
 
 ifeq ($(LAB),lock)
 ULIB += $U/statistics.o
@@ -172,7 +168,6 @@ $U/_sha256_test: $U/sha256_test.o $U/sha256.o $(ULIB)
 $U/_llm: $U/llm.o $U/udp_client.o $U/sha256.o $(ULIB)
 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $U/llm.o $U/udp_client.o $U/sha256.o $(ULIB)
 	$(OBJDUMP) -S $@ > $U/llm.asm
-
 
 $U/usys.S : $U/usys.pl
 	perl $U/usys.pl > $U/usys.S
@@ -215,15 +210,16 @@ UPROGS=\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
-	$U/_llm\
+	$U/_llm
+
 #     	$U/_fputest\
 #     	$U/_check_inc_mem\
-#     	$U/_udp_test\
+     	$U/_udp_test\
 #     	$U/_sha256_test\
 # 		$U/_check_rdtime\
-	#$U/_xv6_math\
-	#$U/_stringlib\
-	#$U/_xv6_stdlib\
+#	$U/_xv6_math\
+#	$U/_stringlib\
+#	$U/_xv6_stdlib\
         
 #	$U/_test_math\
 #	$U/_test_stdlib\
@@ -233,11 +229,8 @@ UPROGS=\
 ifeq ($(LAB),util)
 UPROGS += \
 	$U/_sleep\
-	$U/_sixfive\
 	$U/_find
 endif
-### ENDIF
-
 
 ifeq ($(LAB),syscall)
 UPROGS += \
@@ -298,7 +291,6 @@ UPROGS += \
 	$U/_bigfile
 endif
 
-
 ifeq ($(LAB),mmap)
 UPROGS += \
 	$U/_mmaptest
@@ -320,23 +312,27 @@ ifeq ($(LAB),syscall)
 endif
 
 fs.img: mkfs/mkfs README $(UEXTRA) $(UPROGS)
+	$(MAKE) clean-fs
 	mkfs/mkfs fs.img README $(UEXTRA) $(UPROGS)
+
+clean-fs:
+	rm -f fs.img
 
 newfs.img: 
 	-mv -f fs.img fs.img.bk
 
--include kernel/*.d user/*.d
+-include kernel/.d user/.d
 
 clean:
 	rm -rf *.tex *.dvi *.idx *.aux *.log *.ind *.ilg *.dSYM *.zip *.pcap \
-	*/*.o */*.d */*.asm */*.sym \
+	/.o /.d /.asm /.sym \
 	$K/kernel fs.img \
 	mkfs/mkfs .gdbinit \
         $U/usys.S \
 	$(UPROGS)
 
 # try to generate a unique GDB port
-GDBPORT = $(shell expr `id -u` % 5000 + 25000)
+GDBPORT = $(shell expr id -u % 5000 + 25000)
 # QEMU's gdb stub command line changed in 0.11
 QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 	then echo "-gdb tcp::$(GDBPORT)"; \
@@ -348,8 +344,8 @@ ifeq ($(LAB),fs)
 CPUS := 1
 endif
 
-FWDPORT1 = $(shell expr `id -u` % 5000 + 25999)
-FWDPORT2 = $(shell expr `id -u` % 5000 + 30999)
+FWDPORT1 = $(shell expr id -u % 5000 + 25999)
+FWDPORT2 = $(shell expr id -u % 5000 + 30999)
 
 QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 256M -smp $(CPUS) -nographic
 QEMUOPTS += -global virtio-mmio.force-legacy=false
@@ -363,10 +359,10 @@ QEMUOPTS += -device e1000,netdev=net0,bus=pcie.0,romfile=""
 endif
 
 # makes a new fs.img
-qemu: check-qemu-version newfs.img $K/kernel fs.img
+qemu: check-qemu-version $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)
 
-# runs with existing fs.img, if present
+# runs with existing fs.img, if present  
 qemu-fs: check-qemu-version $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)
 
@@ -379,7 +375,7 @@ qemu-gdb: $K/kernel .gdbinit fs.img
 
 ifeq ($(LAB),net)
 # try to generate a unique port for the echo server
-SERVERPORT = $(shell expr `id -u` % 5000 + 25099)
+SERVERPORT = $(shell expr id -u % 5000 + 25099)
 
 endif
 
@@ -420,7 +416,7 @@ submit-check:
 		echo "You have uncomitted changes.  Please commit or stash them."; \
 		false; \
 	fi
-	@if test -n "`git status -s`"; then \
+	@if test -n "git status -s"; then \
 		git status -s; \
 		read -p "Untracked files will not be handed in.  Continue? [y/N] " r; \
 		test "$$r" = y; \
@@ -429,7 +425,7 @@ submit-check:
 zipball: clean submit-check
 	git archive --verbose --format zip --output lab.zip HEAD
 
-.PHONY: zipball clean grade submit-check check-qemu-version
+.PHONY: zipball clean grade submit-check check-qemu-version clean-fs
 
 QEMU_VERSION := $(shell $(QEMU) --version | head -n 1 | sed -E 's/^QEMU emulator version ([0-9]+\.[0-9]+)\..*/\1/')
 check-qemu-version:
