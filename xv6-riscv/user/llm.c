@@ -5,11 +5,13 @@
 #include "user/xv6_math.h"   
 #include "user/udp_client.h"
 #include "user/stringlib.h"   // for strcmp, strcpy, strcat, strlen, memcpy, memset, malloc/free
-
+#include "user/xv6_stdlib.h"
 
 typedef signed char int8_t;
 typedef unsigned long long uint64_t;
 
+
+uint64_t rdtime();
 
 
 // -------------------------
@@ -23,66 +25,6 @@ while (*src) *d++ = *src++;
 return dest;
 }
 #define strcat xv6_strcat
-
-// -------------------------
-// Minimal qsort (bubble sort)
-// -------------------------
-static void swap_bytes(char *a, char *b, int size) {
-while (size--) {
-char t = *a;
-*a++ = *b;
-*b++ = t;
-}
-}
-
-static void qsort(void *base, int n, int size,
-                  int (*cmp)(const void *, const void *)) {
-
-    char *arr = (char*)base;
-
-    for (int i = 0; i < n - 1; i++) {
-        for (int j = 0; j < n - i - 1; j++) {
-            char *p = arr + j * size;
-            char *q = arr + (j + 1) * size;
-
-            if (cmp(p, q) > 0) {
-                swap_bytes(p, q, size);
-            }
-        }
-    }
-}
-
-
-// -------------------------
-// Minimal bsearch
-// -------------------------
-static void *bsearch(const void *key, const void *base,
-                     int n, int size,
-                     int (*cmp)(const void *, const void *)) {
-
-    char *arr = (char*)base;
-    int low = 0;
-    int high = n - 1;
-
-    while (low <= high) {
-        int mid = (low + high) / 2;
-        char *elem = arr + mid * size;
-
-        int r = cmp(key, elem);
-        if (r == 0)
-            return elem;
-        else if (r < 0)
-            high = mid - 1;
-        else
-            low = mid + 1;
-    }
-
-    return NULL;
-}
-
-
-uint64_t rdtime();
-
 
 // ---------- small xv6-friendly utilities ----------
 
@@ -727,16 +669,32 @@ void generate(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, 
     free(prompt_tokens);
 }
 
-// ---------- main (minimal) ----------
 int main(int argc, char *argv[]) {
     char *checkpoint_path = "model.bin";
-   // char *tokenizer_path = "tokenizer.bin";
-    float temperature = 0.0f; // deterministic baseline as requested
-    float topp = 1.0f;
-    int steps = 50;
+    
+    // defaults
     char *prompt = "Once upon a time";
+    int steps = 50;
+    float temperature = 0.0f;
+    float topp = 1.0f;
 
+    
     if (argc >= 2) prompt = argv[1];
+     // Look for a quoted prompt as argv[1]
+//    if (argc >= 2) {
+//        char *arg1 = argv[1];
+//        size_t len = strlen(arg1);
+//        if (len >= 2 && arg1[0] == '"' && arg1[len-1] == '"') {
+//            arg1[len-1] = '\0';  // remove trailing quote
+//            prompt = arg1 + 1;    // skip leading quote
+//        } else {
+//            prompt = arg1;        // fallback if no quotes
+//        }
+//    }
+    if (argc >= 3) steps = atoi(argv[2]);
+    if (argc >= 4) temperature = atof(argv[3]);
+    if (argc >= 5) topp = atof(argv[4]);
+
     Transformer transformer;
     build_transformer(&transformer, checkpoint_path);
     if (steps == 0 || steps > transformer.config.seq_len) steps = transformer.config.seq_len;
@@ -754,4 +712,3 @@ int main(int argc, char *argv[]) {
     free_transformer(&transformer);
     return 0;
 }
-

@@ -187,8 +187,8 @@ class FileServer:
             if self.packet_count % 500 == 0:
                 elapsed = time.time() - self.start_time
                 rate = self.packet_count / elapsed if elapsed > 0 else 0
-                print(f"[STATS] Packets sent: {self.packet_count}, "
-                      f"Requests: {self.request_count}, Rate: {rate:.1f} pkt/sec")
+#//                print(f"[STATS] Packets sent: {self.packet_count}, "
+#//                      f"Requests: {self.request_count}, Rate: {rate:.1f} pkt/sec")
     
     def handle_request(self, data, client_addr):
         """Parse and handle incoming client request - optimized"""

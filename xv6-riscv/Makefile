@@ -142,7 +142,7 @@ $K/%.o: $K/%.S
 tags: $(OBJS)
 	etags kernel/.S kernel/.c
 
-ULIB = user/ulib.o user/usys.o user/printf.o user/umalloc.o user/stringlib.o user/xv6_math.o
+ULIB = user/ulib.o user/usys.o user/printf.o user/umalloc.o user/stringlib.o user/xv6_math.o user/xv6_stdlib.o
 
 ifeq ($(LAB),lock)
 ULIB += $U/statistics.o
@@ -219,7 +219,7 @@ UPROGS=\
 # 		$U/_check_rdtime\
 #	$U/_xv6_math\
 #	$U/_stringlib\
-#	$U/_xv6_stdlib\
+	$U/_xv6_stdlib\
         
 #	$U/_test_math\
 #	$U/_test_stdlib\

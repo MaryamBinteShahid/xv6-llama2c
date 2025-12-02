@@ -32,7 +32,7 @@ int send_request(unsigned char *request, int req_len,
             continue;
         }
         
-        printf("Request sent, waiting for response...\n");
+//        printf("Request sent, waiting for response...\n");
         
         // FIX: Correct recv() parameters based on user.h declaration:
         // int recv(uint16, uint32*, uint16*, char *, uint32);
@@ -41,10 +41,10 @@ int send_request(unsigned char *request, int req_len,
         uint16 src_port;
         int bytes = recv(CLIENT_PORT, &src_ip, &src_port, (char*)response, max_resp_len);
         
-        printf("recv returned: %d bytes\n", bytes);
+//        printf("recv returned: %d bytes\n", bytes);
         
         if (bytes > 0) {
-            printf("Received from: IP=%x, port=%d\n", src_ip, src_port);
+//            printf("Received from: IP=%x, port=%d\n", src_ip, src_port);
             if (src_ip == SERVER_IP && src_port == SERVER_PORT) {
                 return bytes;  // Success
             } else {
@@ -166,7 +166,7 @@ char* download_file(int file_id, struct file_metadata *meta) {
         
         if (packet_index == -1) break;
         
-        printf("Requesting packet %d/%d\n", packet_index + 1, meta->total_packets);
+//        printf("Requesting packet %d/%d\n", packet_index + 1, meta->total_packets);
         
         // Request specific packet
         unsigned char request[12];
@@ -199,8 +199,8 @@ char* download_file(int file_id, struct file_metadata *meta) {
         // FIXED: Read packet index from correct offset
         uint resp_packet_index = *(uint*)(response + 8);  // Bytes 8-11: packet_index
         
-        printf("Requested packet %d, received packet %d\n", 
-               packet_index, resp_packet_index);
+//        printf("Requested packet %d, received packet %d\n", 
+//               packet_index, resp_packet_index);
         
         if (resp_packet_index != packet_index) {
             printf("Packet index mismatch: expected %d, got %d (0x%x)\n", 
@@ -229,11 +229,11 @@ char* download_file(int file_id, struct file_metadata *meta) {
         packets_received++;
         
         // FIXED: Use integer arithmetic for percentage
-        if (packets_received % 10 == 0 || packets_received == meta->total_packets) {
-            int percent = (packets_received * 100) / meta->total_packets;
-            printf("Progress: %d/%d packets (%d%%)\n", 
-                   packets_received, meta->total_packets, percent);
-        }
+  //      if (packets_received % 10 == 0 || packets_received == meta->total_packets) {
+//            int percent = (packets_received * 100) / meta->total_packets;
+//            printf("Progress: %d/%d packets (%d%%)\n", 
+//                   packets_received, meta->total_packets, percent);
+    //    }
     }
     
     free(received);
