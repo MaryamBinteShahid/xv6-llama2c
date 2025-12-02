@@ -27,34 +27,88 @@ void *bsearch(const void *key, const void *base, size_t nmemb, size_t size,
 }
 
 // ------------------- qsort -------------------
-static void swap(char *a, char *b, size_t size) {
-    for (size_t i = 0; i < size; i++) {
+// ------------------- qsort -------------------
+// static void swap(char *a, char *b, size_t size) {
+//     for (size_t i = 0; i < size; i++) {
+//         char tmp = a[i];
+//         a[i] = b[i];
+//         b[i] = tmp;
+//     }
+// }
+
+// //Hoare Parttion implemented
+// static void quicksort(char *base, size_t nmemb, size_t size,
+//                       int (*compar)(const void *, const void *)) {
+//     if (nmemb < 2) return;
+//     char *pivot = base + (nmemb/2)*size;        // Choose middle element as pivot
+//     size_t i = 0, j = nmemb-1;
+//     while (i <= j) {
+//         while (compar(base + i*size, pivot) < 0) i++;   // Move i right until element >= pivot
+//         while (compar(base + j*size, pivot) > 0) j--;   // Move j left until element <= pivot
+//         if (i <= j) {
+//             swap(base + i*size, base + j*size, size);
+//             i++; j--;
+//         }
+//     }
+//     if (j > 0) quicksort(base, j+1, size, compar);      // Recursively sort partitions
+//     quicksort(base + i*size, nmemb - i, size, compar);
+// }
+// void qsort(void *base, size_t nmemb, size_t size,
+//           int (*compar)(const void *, const void *)) {
+//     quicksort((char*)base, nmemb, size, compar);
+// }
+
+
+
+typedef struct { int left, right; } stack_node;
+
+static void swap(char *a, char *b, int size) {
+    for (int i = 0; i < size; i++) {
         char tmp = a[i];
         a[i] = b[i];
         b[i] = tmp;
     }
 }
 
-//Hoare Parttion implemented
-static void quicksort(char *base, size_t nmemb, size_t size,
-                      int (*compar)(const void *, const void *)) {
+void qsort_iter(void *base, int nmemb, int size,
+                int (*compar)(const void *, const void *)) {
+
     if (nmemb < 2) return;
-    char *pivot = base + (nmemb/2)*size;	// Choose middle element as pivot
-    size_t i = 0, j = nmemb-1;
-    while (i <= j) {
-        while (compar(base + i*size, pivot) < 0) i++;	// Move i right until element >= pivot
-        while (compar(base + j*size, pivot) > 0) j--;	// Move j left until element <= pivot
-        if (i <= j) {
-            swap(base + i*size, base + j*size, size);
-            i++; j--;
+
+    #define MAX_STACK 128
+    stack_node stack[MAX_STACK];
+    int top = 0;
+
+    stack[top++] = (stack_node){0, nmemb - 1};
+
+    char *arr = (char*)base;
+
+    while (top > 0) {
+        stack_node node = stack[--top];
+        int left = node.left, right = node.right;
+
+        if (left >= right) continue;
+
+        char *pivot = arr + ((left + right) / 2) * size;
+        int i = left, j = right;
+
+        while (i <= j) {
+            while (compar(arr + i*size, pivot) < 0) i++;
+            while (compar(arr + j*size, pivot) > 0) j--;
+            if (i <= j) {
+                swap(arr + i*size, arr + j*size, size);
+                i++; j--;
+            }
         }
+
+        if (j > left && top < MAX_STACK) stack[top++] = (stack_node){left, j};
+        if (i < right && top < MAX_STACK) stack[top++] = (stack_node){i, right};
     }
-    if (j > 0) quicksort(base, j+1, size, compar);	// Recursively sort partitions
-    quicksort(base + i*size, nmemb - i, size, compar);
 }
-void qsort(void *base, size_t nmemb, size_t size,
+
+void qsort(void *base, int nmemb, int size,
            int (*compar)(const void *, const void *)) {
-    quicksort((char*)base, nmemb, size, compar);
+    qsort_iter(base, nmemb, size, compar);
 }
 
 

@@ -21,8 +21,13 @@ void *bsearch(const void *key, const void *base, size_t nmemb, size_t size,
               int (*compar)(const void *, const void *));
 
 // quicksort
-void qsort(void *base, size_t nmemb, size_t size,
+//void qsort(void *base, size_t nmemb, size_t size,
+//           int (*compar)(const void *, const void *));
+
+
+void qsort(void *base, int nmemb, int size,
            int (*compar)(const void *, const void *));
+
 
 // convert string to int
 int stdlib_atoi(const char *str);

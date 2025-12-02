@@ -146,7 +146,7 @@ getcmd(char *buf, int nbuf)
 int
 main(void)
 {
-  static char buf[100];
+  static char buf[200];
   int fd;
 
   // Ensure that three file descriptors are open.

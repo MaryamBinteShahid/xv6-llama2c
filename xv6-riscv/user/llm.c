@@ -673,28 +673,42 @@ int main(int argc, char *argv[]) {
     char *checkpoint_path = "model.bin";
     
     // defaults
-    char *prompt = "Once upon a time";
+//    char *prompt = "Once upon a time";
     int steps = 50;
     float temperature = 0.0f;
     float topp = 1.0f;
 
-    
-    if (argc >= 2) prompt = argv[1];
-     // Look for a quoted prompt as argv[1]
-//    if (argc >= 2) {
-//        char *arg1 = argv[1];
-//        size_t len = strlen(arg1);
-//        if (len >= 2 && arg1[0] == '"' && arg1[len-1] == '"') {
-//            arg1[len-1] = '\0';  // remove trailing quote
-//            prompt = arg1 + 1;    // skip leading quote
-//        } else {
-//            prompt = arg1;        // fallback if no quotes
-//        }
-//    }
-    if (argc >= 3) steps = atoi(argv[2]);
-    if (argc >= 4) temperature = atof(argv[3]);
-    if (argc >= 5) topp = atof(argv[4]);
+    char prompt_buf[1024];       // fixed buffer
+    char *prompt = prompt_buf;   // char* pointing to it
+    strcpy(prompt, "Once upon a time he stepped in a big puddle on the floor. He was so excited to go to the park and play. When he arrived, he saw a big p");
 
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) {
+            temperature = atof(argv[++i]);
+        } else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc) {
+            topp = atof(argv[++i]);
+        } else if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
+            steps = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "-i") == 0) {
+            prompt[0] = '\0';
+            i++;
+            while (i < argc && argv[i][0] != '-') {
+                // check for buffer overflow
+                if (strlen(prompt) + strlen(argv[i]) + 2 > sizeof(prompt_buf)) {
+                    printf("Prompt too long!\n");
+                     exit(1);
+                }
+                strcat(prompt, argv[i]);
+                if (i + 1 < argc && argv[i + 1][0] != '-') strcat(prompt, " ");
+                i++;
+            }
+            i--;
+        } else {
+            printf( "WARNING: unknown argument '%s' ignored\n", argv[i]);
+        }
+    }
+
+    
     Transformer transformer;
     build_transformer(&transformer, checkpoint_path);
     if (steps == 0 || steps > transformer.config.seq_len) steps = transformer.config.seq_len;
