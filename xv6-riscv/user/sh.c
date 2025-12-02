@@ -12,7 +12,7 @@
 #define BACK  5
 
 // #define MAXARGS 10
-#define MAXARGS 128
+#define MAXARGS 256
 
 struct cmd {
   int type;
@@ -146,7 +146,7 @@ getcmd(char *buf, int nbuf)
 int
 main(void)
 {
-  static char buf[200];
+  static char buf[300];
   int fd;
 
   // Ensure that three file descriptors are open.
