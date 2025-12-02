@@ -487,13 +487,13 @@ void encode(Tokenizer* t, char *text, int8_t bos, int8_t eos, int *tokens, int *
     size_t str_len = 0;
     *n_tokens = 0;
     if (bos) tokens[(*n_tokens)++] = 1;
-   printf("DEBUG encode: after bos, n_tokens=%d\n", *n_tokens);
+  // printf("DEBUG encode: after bos, n_tokens=%d\n", *n_tokens);
 
     if (text[0] != '\0') {
         int dummy_prefix = str_lookup(" ", t->sorted_vocab, t->vocab_size);
         tokens[(*n_tokens)++] = dummy_prefix;
     }
-  printf( "DEBUG encode: after dummy prefix, n_tokens=%d\n", *n_tokens);
+ // printf( "DEBUG encode: after dummy prefix, n_tokens=%d\n", *n_tokens);
     for (char *c = text; *c != '\0'; c++) {
         if (((*c) & 0xC0) != 0x80) str_len = 0;
         str_buffer[str_len++] = *c;
@@ -502,13 +502,13 @@ void encode(Tokenizer* t, char *text, int8_t bos, int8_t eos, int *tokens, int *
         int id = str_lookup(str_buffer, t->sorted_vocab, t->vocab_size);
         if (id != -1) tokens[(*n_tokens)++] = id;
         else {
-	     printf( "failed lookup for  '%s' \n", str_buffer);
+//	     printf( "failed lookup for  '%s' \n", str_buffer);
             for (int i=0; i < str_len; i++) tokens[(*n_tokens)++] = (unsigned char)str_buffer[i] + 3;
         }
         str_len = 0;
     }
 
-printf("DEBUG encode: before merge loop, n_tokens=%d\n", *n_tokens);
+//printf("DEBUG encode: before merge loop, n_tokens=%d\n", *n_tokens);
     while (1) {
         float best_score = -1e10;
         int best_id = -1;
@@ -529,10 +529,10 @@ printf("DEBUG encode: before merge loop, n_tokens=%d\n", *n_tokens);
         for (int i = best_idx+1; i < (*n_tokens-1); i++) tokens[i] = tokens[i+1];
         (*n_tokens)--;
     }
-printf("DEBUG encode: after merge loop, n_tokens=%d\n", *n_tokens);
+//printf("DEBUG encode: after merge loop, n_tokens=%d\n", *n_tokens);
     if (eos) tokens[(*n_tokens)++] = 2;
     free(str_buffer);
-printf("DEBUG encode: final n_tokens=%d\n", *n_tokens);
+//printf("DEBUG encode: final n_tokens=%d\n", *n_tokens);
 }
 
 // ---------- Sampler ----------
@@ -653,8 +653,8 @@ void generate(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, 
     if (num_prompt_tokens < 1) { xputs(2, "encoding failed\n"); exit(1); }
 
     // ADD THIS DEBUG LINE
-    printf( "DEBUG: num_prompt_tokens = %d\n", num_prompt_tokens);
-	printf( "got prompt '%s' \n", prompt);
+//    printf( "DEBUG: num_prompt_tokens = %d\n", num_prompt_tokens);
+//	printf( "got prompt '%s' \n", prompt);
 
     long start = 0;
     int next;
@@ -691,7 +691,7 @@ int main(int argc, char *argv[]) {
     float temperature = 0.0f;
     float topp = 1.0f;
 
-    char prompt_buf[300];       // fixed buffer
+   char prompt_buf[700];       // fixed buffer
     char *prompt = prompt_buf;   // char* pointing to it
     strcpy(prompt, "Once upon a time");
 
