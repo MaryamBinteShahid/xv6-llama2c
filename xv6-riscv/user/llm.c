@@ -1,17 +1,168 @@
-
-#include <stddef.h>   
+#include <stddef.h>
 #include "kernel/types.h"
 #include "user/user.h"
-#include "user/xv6_math.h"   
+#include "user/xv6_math.h"
 #include "user/udp_client.h"
-#include "user/stringlib.h"   // for strcmp, strcpy, strcat, strlen, memcpy, memset, malloc/free
+#include "user/stringlib.h"
 #include "user/xv6_stdlib.h"
+
+
+// Forward declarations
+static void xputs(int fd, const char *s);
+static char* itoa_simple(int value, char *buf, int bufsize);
+
 
 typedef signed char int8_t;
 typedef unsigned long long uint64_t;
 
 
 uint64_t rdtime();
+
+
+
+// Global benchmark counters
+typedef struct {
+    uint64_t matmul_cycles;
+    uint64_t activation_cycles;
+    uint64_t attention_cycles;
+    uint64_t ffn_cycles;
+    uint64_t sampling_cycles;
+    uint64_t total_inference_cycles;
+    
+    uint64_t ttft_start;
+    uint64_t ttft_end;
+    uint64_t generation_start;
+    uint64_t generation_end;
+    uint64_t program_start;
+    uint64_t program_end;
+    
+    int first_token_generated;
+    int total_output_tokens;
+} BenchmarkCounters;
+
+// Global instance
+static BenchmarkCounters g_bench;
+
+// Initialize counters
+static void bench_init(void) {
+    memset(&g_bench, 0, sizeof(BenchmarkCounters));
+    g_bench.program_start = gettime();
+}
+
+// Print final benchmark report
+static void bench_print_report(void) {
+    uint64_t ttft = g_bench.ttft_end - g_bench.ttft_start;
+    uint64_t end_to_end = g_bench.program_end - g_bench.program_start;
+    
+    // Calculate TPS
+    double generation_time_sec = 0.0;
+    double tps = 0.0;
+    if (g_bench.generation_end > g_bench.generation_start && g_bench.total_output_tokens > 1) {
+        uint64_t gen_cycles = g_bench.generation_end - g_bench.generation_start;
+        generation_time_sec = (double)gen_cycles / 1000000000.0; // assuming nanoseconds
+        tps = (double)(g_bench.total_output_tokens - 1) / generation_time_sec;
+    }
+    
+    // Calculate hotspot percentages
+    uint64_t total_inf = g_bench.total_inference_cycles;
+    double matmul_pct = total_inf > 0 ? (100.0 * g_bench.matmul_cycles) / total_inf : 0.0;
+    double activation_pct = total_inf > 0 ? (100.0 * g_bench.activation_cycles) / total_inf : 0.0;
+    double attention_pct = total_inf > 0 ? (100.0 * g_bench.attention_cycles) / total_inf : 0.0;
+    double ffn_pct = total_inf > 0 ? (100.0 * g_bench.ffn_cycles) / total_inf : 0.0;
+    double sampling_pct = total_inf > 0 ? (100.0 * g_bench.sampling_cycles) / total_inf : 0.0;
+    
+    xputs(1, "\n\n========================================\n");
+    xputs(1, "PRIMARY METRICS:\n");
+    xputs(1, "========================================\n");
+    
+    // TTFT
+    xputs(1, "TTFT: ");
+    char buf[64];
+    // Print as uint64_t - simple approach for large numbers
+    // We'll print it in parts if needed
+    uint64_t ttft_val = ttft;
+    itoa_simple((int)(ttft_val / 1000000), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, "M + ");
+    itoa_simple((int)(ttft_val % 1000000), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, " ticks/ns\n");
+    
+    // TPS
+    xputs(1, "TPS: ");
+    // Format TPS with 2 decimals
+    int tps_whole = (int)tps;
+    int tps_frac = (int)((tps - tps_whole) * 100);
+    itoa_simple(tps_whole, buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, ".");
+    if (tps_frac < 10) xputs(1, "0");
+    itoa_simple(tps_frac, buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, " tokens/sec\n");
+    
+    // End-to-End
+    xputs(1, "End-to-End: ");
+    uint64_t e2e_val = end_to_end;
+    itoa_simple((int)(e2e_val / 1000000), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, "M + ");
+    itoa_simple((int)(e2e_val % 1000000), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, " ticks/ns\n");
+    
+    xputs(1, "\n========================================\n");
+    xputs(1, "HOTSPOT BREAKDOWN (% of inference time):\n");
+    xputs(1, "========================================\n");
+    
+    // matmul
+    xputs(1, "matmul(): ");
+    itoa_simple((int)matmul_pct, buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, ".");
+    itoa_simple((int)((matmul_pct - (int)matmul_pct) * 10), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, "%\n");
+    
+    // Activations
+    xputs(1, "Activations (expf, sqrtf): ");
+    itoa_simple((int)activation_pct, buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, ".");
+    itoa_simple((int)((activation_pct - (int)activation_pct) * 10), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, "%\n");
+    
+    // Attention
+    xputs(1, "Attention: ");
+    itoa_simple((int)attention_pct, buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, ".");
+    itoa_simple((int)((attention_pct - (int)attention_pct) * 10), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, "%\n");
+    
+    // FFN
+    xputs(1, "FFN: ");
+    itoa_simple((int)ffn_pct, buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, ".");
+    itoa_simple((int)((ffn_pct - (int)ffn_pct) * 10), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, "%\n");
+    
+    // Sampling
+    xputs(1, "Sampling: ");
+    itoa_simple((int)sampling_pct, buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, ".");
+    itoa_simple((int)((sampling_pct - (int)sampling_pct) * 10), buf, sizeof(buf));
+    xputs(1, buf);
+    xputs(1, "%\n");
+    
+    xputs(1, "========================================\n\n");
+}
+
 
 
 // -------------------------
@@ -279,33 +430,52 @@ void free_transformer(Transformer* t) {
 // ---------- neural net primitives ----------
 
 void rmsnorm(float* o, float* x, float* weight, int size) {
+    uint64_t start = gettime();
+    
     float ss = 0.0f;
     for (int j = 0; j < size; j++) ss += x[j] * x[j];
     ss /= size;
     ss += 1e-5f;
     ss = 1.0f / xv6_sqrtf(ss);
     for (int j = 0; j < size; j++) o[j] = weight[j] * (ss * x[j]);
+    
+    uint64_t end = gettime();
+    g_bench.activation_cycles += (end - start);
 }
 
 void softmax(float* x, int size) {
+    uint64_t start = gettime();
+    
     float max_val = x[0];
     for (int i = 1; i < size; i++) if (x[i] > max_val) max_val = x[i];
     float sum = 0.0f;
     for (int i = 0; i < size; i++) { x[i] = xv6_expf(x[i] - max_val); sum += x[i]; }
     for (int i = 0; i < size; i++) x[i] /= sum;
+    
+    uint64_t end = gettime();
+    g_bench.activation_cycles += (end - start);
 }
 
 void matmul(float* xout, float* x, float* w, int n, int d) {
+    uint64_t start = gettime();
+    
+    // MILESTONE 5 TARGET: #pragma omp parallel for
     for (int i = 0; i < d; i++) {
         float val = 0.0f;
         for (int j = 0; j < n; j++) val += w[i * n + j] * x[j];
         xout[i] = val;
     }
+    
+    uint64_t end = gettime();
+    g_bench.matmul_cycles += (end - start);
 }
 
 // ---------- forward pass ----------
 
+// Instrumented forward pass
 float* forward(Transformer* transformer, int token, int pos) {
+    uint64_t forward_start = gettime();
+    
     Config* p = &transformer->config;
     TransformerWeights* w = &transformer->weights;
     RunState* s = &transformer->state;
@@ -328,7 +498,8 @@ float* forward(Transformer* transformer, int token, int pos) {
         matmul(s->k, s->xb, w->wk + l*dim*kv_dim, dim, kv_dim);
         matmul(s->v, s->xb, w->wv + l*dim*kv_dim, dim, kv_dim);
 
-        // RoPE
+        // RoPE (track activation time)
+        uint64_t rope_start = gettime();
         for (int i = 0; i < dim; i += 2) {
             int head_dim = i % head_size;
             float freq = 1.0f / xv6_powf(10000.0f, head_dim / (float)head_size);
@@ -344,8 +515,12 @@ float* forward(Transformer* transformer, int token, int pos) {
                 vec[i+1] = v0 * fci + v1 * fcr;
             }
         }
+        uint64_t rope_end = gettime();
+        g_bench.activation_cycles += (rope_end - rope_start);
 
-        // multihead attention
+        // MILESTONE 5 TARGET: multihead attention
+        // #pragma omp parallel for private(h)
+        uint64_t attn_start = gettime();
         for (int h = 0; h < p->n_heads; h++) {
             float* q = s->q + h * head_size;
             float* att = s->att + h * p->seq_len;
@@ -365,30 +540,44 @@ float* forward(Transformer* transformer, int token, int pos) {
                 for (int i = 0; i < head_size; i++) xb[i] += a * v[i];
             }
         }
+        uint64_t attn_end = gettime();
+        g_bench.attention_cycles += (attn_end - attn_start);
 
         matmul(s->xb2, s->xb, w->wo + l*dim*dim, dim, dim);
         for (int i = 0; i < dim; i++) x[i] += s->xb2[i];
 
+        // FFN
+        uint64_t ffn_start = gettime();
         rmsnorm(s->xb, x, w->rms_ffn_weight + l*dim, dim);
         matmul(s->hb, s->xb, w->w1 + l*dim*hidden_dim, dim, hidden_dim);
         matmul(s->hb2, s->xb, w->w3 + l*dim*hidden_dim, dim, hidden_dim);
 
+        // SwiGLU activation
+        uint64_t swiglu_start = gettime();
         for (int i = 0; i < hidden_dim; i++) {
             float val = s->hb[i];
             val *= (1.0f / (1.0f + xv6_expf(-val)));
             val *= s->hb2[i];
             s->hb[i] = val;
         }
+        uint64_t swiglu_end = gettime();
+        g_bench.activation_cycles += (swiglu_end - swiglu_start);
 
         matmul(s->xb, s->hb, w->w2 + l*dim*hidden_dim, hidden_dim, dim);
+        uint64_t ffn_end = gettime();
+        g_bench.ffn_cycles += (ffn_end - ffn_start);
+        
         for (int i = 0; i < dim; i++) x[i] += s->xb[i];
     }
 
     rmsnorm(x, x, w->rms_final_weight, dim);
     matmul(s->logits, x, w->wcls, p->dim, p->vocab_size);
+    
+    uint64_t forward_end = gettime();
+    g_bench.total_inference_cycles += (forward_end - forward_start);
+    
     return s->logits;
 }
-
 // ---------- Tokenizer (in-memory parsed) ----------
 
 typedef struct {
@@ -621,6 +810,8 @@ void build_sampler(Sampler* sampler, int vocab_size, float temperature, float to
 void free_sampler(Sampler* sampler) { free(sampler->probindex); }
 
 int sample(Sampler* sampler, float* logits) {
+    uint64_t sample_start = gettime();
+    
     int next;
     if (sampler->temperature == 0.0f) next = sample_argmax(logits, sampler->vocab_size);
     else {
@@ -630,6 +821,10 @@ int sample(Sampler* sampler, float* logits) {
         if (sampler->topp <= 0 || sampler->topp >= 1) next = sample_mult(logits, sampler->vocab_size, coin);
         else next = sample_topp(logits, sampler->vocab_size, sampler->topp, sampler->probindex, coin);
     }
+    
+    uint64_t sample_end = gettime();
+    g_bench.sampling_cycles += (sample_end - sample_start);
+    
     return next;
 }
 
@@ -647,24 +842,32 @@ void generate(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, 
     if (prompt == NULL) prompt = empty_prompt;
     int num_prompt_tokens = 0;
     int max_prompt_tokens = (int)strlen(prompt) +3;
-  //  int max_prompt_tokens = 512;  
-  int* prompt_tokens = (int*)malloc((max_prompt_tokens + 10) * sizeof(int));
+    int* prompt_tokens = (int*)malloc((max_prompt_tokens + 10) * sizeof(int));
     encode(tokenizer, prompt, 1, 0, prompt_tokens, &num_prompt_tokens);
     if (num_prompt_tokens < 1) { xputs(2, "encoding failed\n"); exit(1); }
-
-    // ADD THIS DEBUG LINE
-//    printf( "DEBUG: num_prompt_tokens = %d\n", num_prompt_tokens);
-//	printf( "got prompt '%s' \n", prompt);
 
     long start = 0;
     int next;
     int token = prompt_tokens[0];
     int pos = 0;
+    
+    // Mark TTFT start
+    g_bench.ttft_start = gettime();
 
     while (pos < steps) {
         float* logits = forward(transformer, token, pos);
         if (pos < num_prompt_tokens - 1) next = prompt_tokens[pos + 1];
-        else next = sample(sampler, logits);
+        else {
+            next = sample(sampler, logits);
+            
+            // Track first generated token for TTFT
+            if (!g_bench.first_token_generated) {
+                g_bench.ttft_end = gettime();
+                g_bench.generation_start = gettime();
+                g_bench.first_token_generated = 1;
+            }
+            g_bench.total_output_tokens++;
+        }
         pos++;
         if (next == 1) break;
         char* piece = decode(tokenizer, token, next);
@@ -672,6 +875,9 @@ void generate(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, 
         token = next;
         if (start == 0) start = time_in_ms();
     }
+    
+    g_bench.generation_end = gettime();
+    
     xputs(1, "\n");
     if (pos > 1) {
         long end = time_in_ms();
@@ -683,16 +889,16 @@ void generate(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, 
 }
 
 int main(int argc, char *argv[]) {
-    char *checkpoint_path = "model.bin";
+    // Initialize benchmarking
+    bench_init();
     
-    // defaults
-//    char *prompt = "Once upon a time";
+    char *checkpoint_path = "model.bin";
     int steps = 50;
     float temperature = 0.0f;
     float topp = 1.0f;
 
-   char prompt_buf[700];       // fixed buffer
-    char *prompt = prompt_buf;   // char* pointing to it
+    char prompt_buf[700];
+    char *prompt = prompt_buf;
     strcpy(prompt, "Once upon a time");
 
     for (int i = 1; i < argc; i++) {
@@ -706,10 +912,9 @@ int main(int argc, char *argv[]) {
             prompt[0] = '\0';
             i++;
             while (i < argc && argv[i][0] != '-') {
-                // check for buffer overflow
                 if (strlen(prompt) + strlen(argv[i]) + 2 > sizeof(prompt_buf)) {
                     printf("Prompt too long!\n");
-                     exit(1);
+                    exit(1);
                 }
                 strcat(prompt, argv[i]);
                 if (i + 1 < argc && argv[i + 1][0] != '-') strcat(prompt, " ");
@@ -717,12 +922,10 @@ int main(int argc, char *argv[]) {
             }
             i--;
         } else {
-            printf( "WARNING: unknown argument '%s' ignored\n", argv[i]);
+            printf("WARNING: unknown argument '%s' ignored\n", argv[i]);
         }
     }
 
-//   printf( "got prompt '%s' \n", prompt);
- 
     Transformer transformer;
     build_transformer(&transformer, checkpoint_path);
     if (steps == 0 || steps > transformer.config.seq_len) steps = transformer.config.seq_len;
@@ -738,5 +941,10 @@ int main(int argc, char *argv[]) {
     free_sampler(&sampler);
     free_tokenizer(&tokenizer);
     free_transformer(&transformer);
+    
+    // Print benchmark report
+    g_bench.program_end = gettime();
+    bench_print_report();
+    
     return 0;
 }
