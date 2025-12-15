@@ -210,7 +210,8 @@ UPROGS=\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
-	$U/_llm
+	$U/_llm\
+	$U/_threadtest
 	
 
 #     	$U/_fputest\

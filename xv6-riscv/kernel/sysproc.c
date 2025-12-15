@@ -7,6 +7,9 @@
 #include "proc.h"
 #include "vm.h"
 
+// Thread stack size (1 page = 4096 bytes)
+#define THREAD_STACK_SIZE 4096
+
 uint64
 sys_exit(void)
 {
@@ -113,4 +116,64 @@ uint64
 sys_gettime(void)
 {
   return rdtime();
+}
+
+uint64
+sys_thread_create(void)
+{
+  uint64 fcn, arg;
+  
+  argaddr(0, &fcn);
+  argaddr(1, &arg);
+  
+  return thread_create((void(*)(void*))fcn, (void*)arg);
+}
+
+uint64
+sys_thread_join(void)
+{
+  int thread_id;
+  
+  argint(0, &thread_id);
+  
+  return thread_join(thread_id);
+}
+
+uint64
+sys_thread_exit(void)
+{
+  thread_exit();
+  return 0;  // never reached
+}
+
+uint64
+sys_mutex_init(void)
+{
+  uint64 addr;
+  
+  argaddr(0, &addr);
+  
+  return mutex_init((int*)addr);
+}
+
+uint64
+sys_mutex_lock(void)
+{
+  uint64 addr;
+  
+  argaddr(0, &addr);
+  
+  mutex_lock((int*)addr);
+  return 0;
+}
+
+uint64
+sys_mutex_unlock(void)
+{
+  uint64 addr;
+  
+  argaddr(0, &addr);
+  
+  mutex_unlock((int*)addr);
+  return 0;
 }

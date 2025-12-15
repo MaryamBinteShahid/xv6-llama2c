@@ -118,4 +118,14 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  
+   // THREAD-SPECIFIC FIELDS 
+  int is_thread;               // 1 if this is a thread, 0 if main process
+  struct proc *parent_proc;    // Points to main process (for threads)
+  int thread_id;               // Thread ID (for join)
+  void *thread_stack;          // User stack for this thread
+  int stack_size;           // Size of thread stack
+  
+  int pagetable_refcnt;
+
 };

@@ -6,6 +6,8 @@
 #include "proc.h"
 #include "defs.h"
 
+#define THREAD_STACK_SIZE 4096
+
 struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
@@ -125,6 +127,15 @@ found:
   p->pid = allocpid();
   p->state = USED;
 
+ // THREAD INITIALIZATIONS
+  p->is_thread = 0;
+  p->parent_proc = 0;
+  p->thread_id = 0;
+  p->thread_stack = 0;
+  p->stack_size = 0;
+p->pagetable_refcnt = 1;
+
+
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
     freeproc(p);
@@ -165,8 +176,15 @@ freeproc(struct proc *p)
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
-  if(p->pagetable)
+  
+ // Only free page table if not a thread (threads share parent's pagetable)
+if(p->pagetable){
+  p->pagetable_refcnt--;
+  if(p->pagetable_refcnt == 0)
     proc_freepagetable(p->pagetable, p->sz);
+}
+
+    
   p->pagetable = 0;
   p->sz = 0;
   p->pid = 0;
@@ -175,6 +193,14 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  
+   // Clear thread-specific fields
+  p->is_thread = 0;
+  p->parent_proc = 0;
+  p->thread_id = 0;
+  p->thread_stack = 0;
+  p->stack_size = 0;
+  
   p->state = UNUSED;
 }
 
@@ -694,4 +720,202 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+void thread_start(void) {
+    struct proc *p = myproc();
+    void (*f)(void*) = (void (*)(void*))p->trapframe->a0;
+    void *arg = (void*)p->trapframe->a1;
+    f(arg);
+    thread_exit();
+}
+
+
+// Create a new thread
+int
+thread_create(void (*start_routine)(void*), void *arg)
+{
+  struct proc *np;
+  struct proc *p = myproc();
+  
+  if((np = allocproc()) == 0)
+    return -1;
+
+  np->is_thread = 1;
+  np->parent_proc = p;
+  np->thread_id = np->pid;
+
+  // Share page table
+  acquire(&p->lock);
+  np->pagetable = p->pagetable;
+  
+  // Allocate stack
+  uint64 sz = p->sz;
+  sz = PGROUNDUP(sz);
+  uint64 newsz = sz + PGSIZE;
+  
+  if((newsz = uvmalloc(p->pagetable, sz, newsz, PTE_W)) == 0){
+    np->pagetable = 0;
+    release(&p->lock);
+    freeproc(np);
+    release(&np->lock);
+    return -1;
+  }
+  
+  p->sz = newsz;
+  np->sz = newsz;
+  release(&p->lock);
+
+  // Copy ONLY kernel trapframe fields
+  np->trapframe->kernel_satp = p->trapframe->kernel_satp;
+  np->trapframe->kernel_sp = p->trapframe->kernel_sp;
+  np->trapframe->kernel_trap = p->trapframe->kernel_trap;
+  np->trapframe->kernel_hartid = p->trapframe->kernel_hartid;
+  
+  // Set user state fresh
+  np->trapframe->epc = (uint64)start_routine;
+  np->trapframe->sp = sz + PGSIZE;
+  np->trapframe->a0 = (uint64)arg;
+  
+  // Zero all other registers
+  np->trapframe->ra = 0;
+  np->trapframe->gp = 0;
+  np->trapframe->tp = 0;
+  np->trapframe->a1 = 0;
+  np->trapframe->a2 = 0;
+  np->trapframe->a3 = 0;
+  np->trapframe->a4 = 0;
+  np->trapframe->a5 = 0;
+  np->trapframe->a6 = 0;
+  np->trapframe->a7 = 0;
+
+  // Copy files
+  for(int i = 0; i < NOFILE; i++)
+    if(p->ofile[i])
+      np->ofile[i] = filedup(p->ofile[i]);
+  np->cwd = idup(p->cwd);
+
+  safestrcpy(np->name, p->name, sizeof(p->name));
+  np->parent = p;
+
+  np->state = RUNNABLE;
+  release(&np->lock);
+
+  return np->thread_id;
+}
+// Wait for thread to complete
+int
+thread_join(int thread_id)
+{
+  struct proc *np;
+  struct proc *p = myproc();
+  int found;
+  
+  acquire(&wait_lock);
+  
+  for(;;) {
+    found = 0;
+    
+    for(np = proc; np < &proc[NPROC]; np++) {
+      acquire(&np->lock);
+      
+      if(np->is_thread && np->parent_proc == p && np->thread_id == thread_id) {
+        found = 1;
+        
+        if(np->state == ZOMBIE) {
+          // Thread finished
+          freeproc(np);
+          release(&np->lock);
+          release(&wait_lock);
+          return 0;
+        }
+        
+        release(&np->lock);
+        break;
+      }
+      
+      release(&np->lock);
+    }
+    
+    if(!found) {
+      release(&wait_lock);
+      return -1;
+    }
+    
+sleep(np, &wait_lock);
+
+  }
+}
+// Exit current thread
+void
+thread_exit(void)
+{
+  struct proc *p = myproc();
+  
+  if(!p->is_thread) {
+    panic("thread_exit called on non-thread");
+  }
+  
+  // Close all open files
+  for(int i = 0; i < NOFILE; i++) {
+    if(p->ofile[i]) {
+      struct file *f = p->ofile[i];
+      fileclose(f);
+      p->ofile[i] = 0;
+    }
+  }
+  
+  // Give up current directory
+  begin_op();
+  iput(p->cwd);
+  end_op();
+  p->cwd = 0;
+
+  // Acquire p->lock first (required for sched)
+  acquire(&p->lock);
+
+  p->xstate = 0;
+  p->state = ZOMBIE;
+
+  // Wake up parent waiting in thread_join()
+  // We can call wakeup while holding p->lock
+  wakeup(p);
+
+
+  // Jump into the scheduler
+  // sched() expects ONLY p->lock to be held
+  sched();
+  
+  panic("thread_exit: zombie exit");
+}
+
+int
+mutex_init(int *m)
+{
+  struct proc *p = myproc();
+  int zero = 0;
+  return copyout(p->pagetable, (uint64)m, (char*)&zero, sizeof(int));
+}
+static inline int
+xchg(volatile int *addr, int newval)
+{
+  int old;
+  asm volatile("amoswap.w.aq %0, %2, (%1)"
+    : "=r"(old)
+    : "r"(addr), "r"(newval)
+    : "memory");
+  return old;
+}
+
+void
+mutex_lock(int *m)
+{
+  while(xchg(m, 1) != 0)
+    yield();
+}
+
+void
+mutex_unlock(int *m)
+{
+  xchg(m, 0);
 }

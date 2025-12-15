@@ -39,7 +39,7 @@ int getpid(void);
 char* sys_sbrk(int,int);
 int pause(int);
 int uptime(void);
-int gettime(void);
+
 #ifdef LAB_NET
 typedef unsigned short uint16;
 typedef unsigned int   uint32;
@@ -53,6 +53,16 @@ int ugetpid(void);
 uint64 pgpte(void*);
 void kpgtbl(void);
 #endif
+
+int gettime(void);
+
+int thread_create(void (*start_routine)(void*), void *arg);
+int thread_join(int thread_id);
+void thread_exit(void);
+int mutex_init(int *mutex);
+void mutex_lock(int *mutex);
+void mutex_unlock(int *mutex);
+
 
 // ulib.c
 int stat(const char*, struct stat*);
