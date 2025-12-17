@@ -31,6 +31,7 @@ struct spinlock wait_lock;
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
 // guard page.
+
 void
 proc_mapstacks(pagetable_t kpgtbl)
 {
@@ -108,6 +109,10 @@ allocpid()
 // If found, initialize state required to run in the kernel,
 // and return with p->lock held.
 // If there are no free procs, or a memory allocation fails, return 0.
+// Look in the process table for an UNUSED proc.
+// If found, initialize state required to run in the kernel,
+// and return with p->lock held.
+// If there are no free procs, or a memory allocation fails, return 0.
 static struct proc*
 allocproc(void)
 {
@@ -127,14 +132,13 @@ found:
   p->pid = allocpid();
   p->state = USED;
 
- // THREAD INITIALIZATIONS
+  // THREAD INITIALIZATIONS
   p->is_thread = 0;
   p->parent_proc = 0;
   p->thread_id = 0;
   p->thread_stack = 0;
   p->stack_size = 0;
-p->pagetable_refcnt = 1;
-
+  p->pagetable_refcnt = 0;  // Will be set properly later
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -166,10 +170,6 @@ p->pagetable_refcnt = 1;
 
   return p;
 }
-
-// free a proc structure and the data hanging from it,
-// including user pages.
-// p->lock must be held.
 static void
 freeproc(struct proc *p)
 {
@@ -177,14 +177,23 @@ freeproc(struct proc *p)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
   
- // Only free page table if not a thread (threads share parent's pagetable)
-if(p->pagetable){
-  p->pagetable_refcnt--;
-  if(p->pagetable_refcnt == 0)
-    proc_freepagetable(p->pagetable, p->sz);
-}
+  if(p->pagetable){
+    if(p->is_thread){
+      // Only unmap up to the current size of the process
+      // Use the global trampoline and trapframe constants
+      uvmunmap(p->pagetable, 0, PGROUNDUP(p->sz)/PGSIZE, 0); 
 
-    
+      uvmunmap(p->pagetable, TRAMPOLINE, 1, 0);
+      uvmunmap(p->pagetable, TRAPFRAME, 1, 0);
+
+      freewalk(p->pagetable);
+    } else {
+      // Main process: free everything
+      proc_freepagetable(p->pagetable, p->sz);
+    }
+  }
+  
+ 
   p->pagetable = 0;
   p->sz = 0;
   p->pid = 0;
@@ -193,17 +202,9 @@ if(p->pagetable){
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
-  
-   // Clear thread-specific fields
   p->is_thread = 0;
-  p->parent_proc = 0;
-  p->thread_id = 0;
-  p->thread_stack = 0;
-  p->stack_size = 0;
-  
   p->state = UNUSED;
 }
-
 // Create a user page table for a given process, with no user memory,
 // but with trampoline and trapframe pages.
 pagetable_t
@@ -732,76 +733,78 @@ void thread_start(void) {
 
 
 // Create a new thread
+// Create a new thread
 int
 thread_create(void (*start_routine)(void*), void *arg)
 {
   struct proc *np;
   struct proc *p = myproc();
-  
+  uint64 sz;
+
+  // 1. Allocate a proc struct (gives the thread its own physical Trapframe)
   if((np = allocproc()) == 0)
     return -1;
 
-  np->is_thread = 1;
-  np->parent_proc = p;
-  np->thread_id = np->pid;
-
-  // Share page table
-  acquire(&p->lock);
-  np->pagetable = p->pagetable;
-  
-  // Allocate stack
-  uint64 sz = p->sz;
-  sz = PGROUNDUP(sz);
-  uint64 newsz = sz + PGSIZE;
-  
-  if((newsz = uvmalloc(p->pagetable, sz, newsz, PTE_W)) == 0){
-    np->pagetable = 0;
-    release(&p->lock);
+  // 2. Map the parent's current memory into the thread's new pagetable
+  // We use the same physical pages (shallow copy)
+  if(thread_uvmcopy(p->pagetable, np->pagetable, p->sz) < 0){
     freeproc(np);
     release(&np->lock);
     return -1;
   }
+
+  // 3. Allocate a new User Stack
+  acquire(&p->lock);
+  sz = PGROUNDUP(p->sz);
   
-  p->sz = newsz;
-  np->sz = newsz;
+  // Allocate in parent's page table first
+  if(uvmalloc(p->pagetable, sz, sz + PGSIZE, PTE_W) == 0){
+    release(&p->lock);
+    return -1;
+  }
+  
+  // 4. CRITICAL: Map that same physical stack into the THREAD's page table
+  uint64 pa = walkaddr(p->pagetable, sz);
+  if(mappages(np->pagetable, sz, PGSIZE, pa, PTE_R|PTE_W|PTE_U) != 0){
+    // If this fails, the address space is corrupted; simpler to panic in dev
+    panic("thread_create: mappages");
+  }
+
+  // Synchronize the size across the process group
+  p->sz = sz + PGSIZE;
+  np->sz = p->sz;
   release(&p->lock);
 
-  // Copy ONLY kernel trapframe fields
-  np->trapframe->kernel_satp = p->trapframe->kernel_satp;
-  np->trapframe->kernel_sp = p->trapframe->kernel_sp;
-  np->trapframe->kernel_trap = p->trapframe->kernel_trap;
-  np->trapframe->kernel_hartid = p->trapframe->kernel_hartid;
+  // 5. Setup registers for the thread
+*(np->trapframe) = *(p->trapframe);   // Copy parent state
+  np->trapframe->epc = (uint64)start_routine; 
+  np->trapframe->sp = sz + PGSIZE;      // Top of new stack
+  np->trapframe->a0 = (uint64)arg;      // Argument for increment(void *arg)
   
-  // Set user state fresh
-  np->trapframe->epc = (uint64)start_routine;
-  np->trapframe->sp = sz + PGSIZE;
-  np->trapframe->a0 = (uint64)arg;
-  
-  // Zero all other registers
-  np->trapframe->ra = 0;
-  np->trapframe->gp = 0;
-  np->trapframe->tp = 0;
-  np->trapframe->a1 = 0;
-  np->trapframe->a2 = 0;
-  np->trapframe->a3 = 0;
-  np->trapframe->a4 = 0;
-  np->trapframe->a5 = 0;
-  np->trapframe->a6 = 0;
-  np->trapframe->a7 = 0;
+  // Cause the "return value" of the system call in the CHILD thread 
+  // to not overwrite our start_routine or args
+  // (In fork, this is np->trapframe->a0 = 0)
 
-  // Copy files
+  np->is_thread = 1;
+  np->parent_proc = p;
+  np->parent = p;
+
+  // Copy housekeeping info
   for(int i = 0; i < NOFILE; i++)
     if(p->ofile[i])
       np->ofile[i] = filedup(p->ofile[i]);
   np->cwd = idup(p->cwd);
-
   safestrcpy(np->name, p->name, sizeof(p->name));
-  np->parent = p;
 
+  np->is_thread = 1;
+  np->parent_proc = p;
+  np->parent = p;
   np->state = RUNNABLE;
+
+  int tid = np->pid;
   release(&np->lock);
 
-  return np->thread_id;
+  return tid;
 }
 // Wait for thread to complete
 int
@@ -812,38 +815,27 @@ thread_join(int thread_id)
   int found;
   
   acquire(&wait_lock);
-  
   for(;;) {
     found = 0;
-    
     for(np = proc; np < &proc[NPROC]; np++) {
       acquire(&np->lock);
-      
-      if(np->is_thread && np->parent_proc == p && np->thread_id == thread_id) {
+      // Use np->pid here because that's what thread_create returns
+      if(np->is_thread && np->parent_proc == p && np->pid == thread_id) {
         found = 1;
-        
         if(np->state == ZOMBIE) {
-          // Thread finished
           freeproc(np);
           release(&np->lock);
           release(&wait_lock);
           return 0;
         }
-        
-        release(&np->lock);
-        break;
       }
-      
       release(&np->lock);
     }
-    
-    if(!found) {
+    if(!found || killed(p)) {
       release(&wait_lock);
       return -1;
     }
-    
-sleep(np, &wait_lock);
-
+    sleep(p, &wait_lock);
   }
 }
 // Exit current thread
@@ -865,25 +857,24 @@ thread_exit(void)
     }
   }
   
-  // Give up current directory
   begin_op();
   iput(p->cwd);
   end_op();
   p->cwd = 0;
 
-  // Acquire p->lock first (required for sched)
+  acquire(&wait_lock);
+  
+  // Wake up parent (the main process)
+  wakeup(p->parent_proc);
+  
   acquire(&p->lock);
 
   p->xstate = 0;
   p->state = ZOMBIE;
 
-  // Wake up parent waiting in thread_join()
-  // We can call wakeup while holding p->lock
-  wakeup(p);
-
+  release(&wait_lock);
 
   // Jump into the scheduler
-  // sched() expects ONLY p->lock to be held
   sched();
   
   panic("thread_exit: zombie exit");
@@ -896,6 +887,7 @@ mutex_init(int *m)
   int zero = 0;
   return copyout(p->pagetable, (uint64)m, (char*)&zero, sizeof(int));
 }
+
 static inline int
 xchg(volatile int *addr, int newval)
 {
@@ -910,12 +902,26 @@ xchg(volatile int *addr, int newval)
 void
 mutex_lock(int *m)
 {
-  while(xchg(m, 1) != 0)
-    yield();
+  struct proc *p = myproc();
+  uint64 pa;
+  
+  // Translate user virtual address 'm' to physical address 'pa'
+  pa = walkaddr(p->pagetable, (uint64)m);
+  if(pa == 0) panic("mutex_lock: address not mapped");
+
+  // Perform atomic swap on the PHYSICAL address
+  // We use 1 to indicate "locked"
+  while(__sync_lock_test_and_set((int*)pa, 1) != 0) {
+    yield(); 
+  }
 }
 
 void
 mutex_unlock(int *m)
 {
-  xchg(m, 0);
+  struct proc *p = myproc();
+  uint64 pa = walkaddr(p->pagetable, (uint64)m);
+  if(pa == 0) panic("mutex_unlock: address not mapped");
+
+  __sync_lock_release((int*)pa);
 }

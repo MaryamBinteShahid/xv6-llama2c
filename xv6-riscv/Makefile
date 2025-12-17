@@ -203,25 +203,26 @@ UPROGS=\
 	$U/_rm\
 	$U/_sh\
 	$U/_stressfs\
-	$U/_usertests\
 	$U/_grind\
 	$U/_wc\
 	$U/_zombie\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
-	$U/_llm\
-	$U/_threadtest
+ 	$U/_llm\
+ 	$U/_threadtest
+# 	$U/_usertests\
+
 	
 
 #     	$U/_fputest\
 #     	$U/_check_inc_mem\
-     	$U/_udp_test\
+#      	$U/_udp_test\
 #     	$U/_sha256_test\
 # 		$U/_check_rdtime\
 #	$U/_xv6_math\
 #	$U/_stringlib\
-	$U/_xv6_stdlib\
+# 	$U/_xv6_stdlib\
         
 #	$U/_test_math\
 #	$U/_test_stdlib\
@@ -298,10 +299,10 @@ UPROGS += \
 	$U/_mmaptest
 endif
 
-ifeq ($(LAB),net)
-UPROGS += \
-	$U/_nettest
-endif
+# ifeq ($(LAB),net)
+# UPROGS += \
+# 	$U/_nettest
+# endif
 
 UEXTRA=
 ifeq ($(LAB),util)

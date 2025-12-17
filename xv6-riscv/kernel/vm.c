@@ -7,10 +7,8 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "fs.h"
-
-/*
- * the kernel's page table.
- */
+// Forward declaration
+void freewalk(pagetable_t pagetable);
 pagetable_t kernel_pagetable;
 
 extern char etext[];  // kernel.ld sets this to end of kernel code.
@@ -496,7 +494,31 @@ ismapped(pagetable_t pagetable, uint64 va)
   return 0;
 }
 
+// In vm.c
+int
+thread_uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
+{
+  pte_t *pte;
+  uint64 pa, i;
+  uint flags;
 
+  for(i = 0; i < sz; i += PGSIZE){
+    if((pte = walk(old, i, 0)) == 0) continue;
+    if((*pte & PTE_V) == 0) continue;
+    
+    pa = PTE2PA(*pte);
+    flags = PTE_FLAGS(*pte);
+    
+    // Ensure PTE_W and PTE_U are set if they were set in the parent
+    if(mappages(new, i, PGSIZE, pa, flags) < 0){
+      goto err;
+    }
+  }
+  return 0;
+err:
+  uvmunmap(new, 0, i / PGSIZE, 0);
+  return -1;
+}
 
 #ifdef LAB_PGTBL
 pte_t*
