@@ -6,6 +6,7 @@
 #include "user/stringlib.h"
 #include "user/xv6_stdlib.h"
 
+#define NUM_THREADS 3
 
 // Forward declarations
 static void xputs(int fd, const char *s);
@@ -17,6 +18,7 @@ typedef unsigned long long uint64_t;
 
 
 uint64_t rdtime();
+
 
 
 
@@ -429,45 +431,396 @@ void free_transformer(Transformer* t) {
 
 // ---------- neural net primitives ----------
 
+
+// RMSNorm with both loops parallelized using 2 threads
+typedef struct {
+    float* x;
+    float* o;
+    float* weight;
+    int start;
+    int end;
+    float partial_sum;
+    float ss;  // For normalization phase
+    int phase; // 1 = compute sum, 2 = normalize
+} RMSThreadData;
+
+void rmsnorm_worker(void* arg) {
+    RMSThreadData* data = (RMSThreadData*)arg;
+    
+    if (data->phase == 1) {
+        // Phase 1: Compute partial sum of squares
+        data->partial_sum = 0.0f;
+        for (int j = data->start; j < data->end; j++) {
+            data->partial_sum += data->x[j] * data->x[j];
+        }
+    } else if (data->phase == 2) {
+        // Phase 2: Normalize
+        for (int j = data->start; j < data->end; j++) {
+            data->o[j] = data->weight[j] * (data->ss * data->x[j]);
+        }
+    }
+    
+    thread_exit();
+}
+
 void rmsnorm(float* o, float* x, float* weight, int size) {
     uint64_t start = gettime();
     
-    float ss = 0.0f;
-    for (int j = 0; j < size; j++) ss += x[j] * x[j];
-    ss /= size;
-    ss += 1e-5f;
-    ss = 1.0f / xv6_sqrtf(ss);
-    for (int j = 0; j < size; j++) o[j] = weight[j] * (ss * x[j]);
+    if (size < 1024) {  // High threshold for xv6
+        // Serial version for small sizes
+        float ss = 0.0f;
+        for (int j = 0; j < size; j++) ss += x[j] * x[j];
+        ss /= size;
+        ss += 1e-5f;
+        ss = 1.0f / xv6_sqrtf(ss);
+        for (int j = 0; j < size; j++) o[j] = weight[j] * (ss * x[j]);
+    } else {
+        // 2-thread parallel version
+        RMSThreadData data[2];
+        int threads[2];
+        
+        int half = size / 2;
+        
+        // ----- PHASE 1: Parallel sum of squares -----
+        // Thread 0: first half
+        data[0].x = x;
+        data[0].start = 0;
+        data[0].end = half;
+        data[0].phase = 1;
+        
+        // Thread 1: second half
+        data[1].x = x;
+        data[1].start = half;
+        data[1].end = size;
+        data[1].phase = 1;
+        
+        // Launch threads for phase 1
+        threads[0] = thread_create(rmsnorm_worker, &data[0]);
+        threads[1] = thread_create(rmsnorm_worker, &data[1]);
+        
+        // Wait for both threads
+        thread_join(threads[0]);
+        thread_join(threads[1]);
+        
+        // Combine partial sums and compute scale factor
+        float ss = data[0].partial_sum + data[1].partial_sum;
+        ss /= size;
+        ss += 1e-5f;
+        ss = 1.0f / xv6_sqrtf(ss);
+        
+        // ----- PHASE 2: Parallel normalization -----
+        // Reuse same thread data structures
+        data[0].o = o;
+        data[0].weight = weight;
+        data[0].ss = ss;
+        data[0].phase = 2;
+        // start/end remain the same
+        
+        data[1].o = o;
+        data[1].weight = weight;
+        data[1].ss = ss;
+        data[1].phase = 2;
+        // start/end remain the same
+        
+        // Launch threads for phase 2
+        threads[0] = thread_create(rmsnorm_worker, &data[0]);
+        threads[1] = thread_create(rmsnorm_worker, &data[1]);
+        
+        // Wait for normalization to complete
+        thread_join(threads[0]);
+        thread_join(threads[1]);
+    }
     
     uint64_t end = gettime();
+    
     g_bench.activation_cycles += (end - start);
 }
 
+
+
+
+// Thread data structure for parallel softmax
+typedef struct {
+    float* x;
+    int start_idx;
+    int end_idx;
+    float max_val;      // Input: global max value
+    float local_max;    // Output: local max found
+    float local_sum;    // Output: local sum of exps
+    int phase;          // 1 = find max, 2 = compute exp/sum, 3 = normalize
+    float sum;          // Input: global sum for normalization
+} SoftmaxThreadData;
+
+// Worker function that handles all phases
+void softmax_worker(void* arg) {
+    SoftmaxThreadData* data = (SoftmaxThreadData*)arg;
+    
+    if (data->phase == 1) {
+        // Phase 1: Find local maximum
+        data->local_max = data->x[data->start_idx];
+        for (int i = data->start_idx + 1; i < data->end_idx; i++) {
+            if (data->x[i] > data->local_max) {
+                data->local_max = data->x[i];
+            }
+        }
+    } 
+    else if (data->phase == 2) {
+        // Phase 2: Compute exp(x - max) and local sum
+        data->local_sum = 0.0f;
+        for (int i = data->start_idx; i < data->end_idx; i++) {
+            data->x[i] = xv6_expf(data->x[i] - data->max_val);
+            data->local_sum += data->x[i];
+        }
+    } 
+    else if (data->phase == 3) {
+        // Phase 3: Normalize by global sum
+        for (int i = data->start_idx; i < data->end_idx; i++) {
+            data->x[i] /= data->sum;
+        }
+    }
+    
+    thread_exit();
+}
+
+// Parallel softmax function with 2 threads
 void softmax(float* x, int size) {
     uint64_t start = gettime();
     
-    float max_val = x[0];
-    for (int i = 1; i < size; i++) if (x[i] > max_val) max_val = x[i];
-    float sum = 0.0f;
-    for (int i = 0; i < size; i++) { x[i] = xv6_expf(x[i] - max_val); sum += x[i]; }
-    for (int i = 0; i < size; i++) x[i] /= sum;
+    // For small arrays, use serial version (threading overhead not worth it)
+    if (size < 1000) {
+        float max_val = x[0];
+        for (int i = 1; i < size; i++) {
+            if (x[i] > max_val) max_val = x[i];
+        }
+        float sum = 0.0f;
+        for (int i = 0; i < size; i++) {
+            x[i] = xv6_expf(x[i] - max_val);
+            sum += x[i];
+        }
+        for (int i = 0; i < size; i++) {
+            x[i] /= sum;
+        }
+    } else {
+        // Parallel version for large arrays (size >= 1000)
+        #define NUM_SOFTMAX_THREADS 2
+        
+        SoftmaxThreadData data[NUM_SOFTMAX_THREADS];
+        int threads[NUM_SOFTMAX_THREADS];
+        
+        // Split work between 2 threads
+        int items_per_thread = size / NUM_SOFTMAX_THREADS;
+        int remaining_items = size % NUM_SOFTMAX_THREADS;
+        
+        // ---------- PHASE 1: Find maximum ----------
+        int current_idx = 0;
+        for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
+            data[t].x = x;
+            data[t].start_idx = current_idx;
+            data[t].end_idx = current_idx + items_per_thread + (t < remaining_items ? 1 : 0);
+            data[t].phase = 1;
+            
+            threads[t] = thread_create(softmax_worker, (void*)&data[t]);
+            current_idx = data[t].end_idx;
+        }
+        
+        // Wait for threads and find global maximum
+        float max_val = x[0];
+        for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
+            thread_join(threads[t]);
+            
+            // Use mutex to safely update global max
+            if (data[t].local_max > max_val) {
+                max_val = data[t].local_max;
+            }
+        }
+        
+        // ---------- PHASE 2: Compute exp and sum ----------
+        current_idx = 0;
+        for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
+            data[t].start_idx = current_idx;
+            data[t].end_idx = current_idx + items_per_thread + (t < remaining_items ? 1 : 0);
+            data[t].max_val = max_val;  // Pass global max to all threads
+            data[t].phase = 2;
+            data[t].local_sum = 0.0f;
+            
+            threads[t] = thread_create(softmax_worker, (void*)&data[t]);
+            current_idx = data[t].end_idx;
+        }
+        
+        // Wait for threads and compute global sum
+        float sum = 0.0f;
+        for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
+            thread_join(threads[t]);
+            
+            // Use mutex to safely accumulate global sum
+            sum += data[t].local_sum;
+        }
+        
+        // ---------- PHASE 3: Normalize ----------
+        current_idx = 0;
+        for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
+            data[t].start_idx = current_idx;
+            data[t].end_idx = current_idx + items_per_thread + (t < remaining_items ? 1 : 0);
+            data[t].sum = sum;  // Pass global sum to all threads
+            data[t].phase = 3;
+            
+            threads[t] = thread_create(softmax_worker, (void*)&data[t]);
+            current_idx = data[t].end_idx;
+        }
+        
+        // Wait for normalization to complete
+        for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
+            thread_join(threads[t]);
+        }
+    }
     
     uint64_t end = gettime();
+    
     g_bench.activation_cycles += (end - start);
 }
 
+// Parallelized matmul() function
+// Thread data structure for matmul
+typedef struct {
+    float* xout;
+    float* x;
+    float* w;
+    int n;
+    int d;
+    int start_row;
+    int end_row;
+} MatmulThreadData;
+
+// Worker function for matmul threads
+void matmul_worker(void* arg) {
+    MatmulThreadData* data = (MatmulThreadData*)arg;
+    
+    for (int i = data->start_row; i < data->end_row; i++) {
+        float val = 0.0f;
+        for (int j = 0; j < data->n; j++) {
+            val += data->w[i * data->n + j] * data->x[j];
+        }
+        data->xout[i] = val;
+    }
+    
+    thread_exit();
+}
+
+// Parallelized matmul
 void matmul(float* xout, float* x, float* w, int n, int d) {
     uint64_t start = gettime();
     
-    // MILESTONE 5 TARGET: #pragma omp parallel for
-    for (int i = 0; i < d; i++) {
-        float val = 0.0f;
-        for (int j = 0; j < n; j++) val += w[i * n + j] * x[j];
-        xout[i] = val;
+    int threads[NUM_THREADS];
+    MatmulThreadData thread_data[NUM_THREADS];
+    
+    // Calculate rows per thread
+    int rows_per_thread = d / NUM_THREADS;
+    int remaining_rows = d % NUM_THREADS;
+    
+    // Create threads
+    int current_row = 0;
+    for (int t = 0; t < NUM_THREADS; t++) {
+        thread_data[t].xout = xout;
+        thread_data[t].x = x;
+        thread_data[t].w = w;
+        thread_data[t].n = n;
+        thread_data[t].d = d;
+        thread_data[t].start_row = current_row;
+        thread_data[t].end_row = current_row + rows_per_thread + (t < remaining_rows ? 1 : 0);
+        
+        threads[t] = thread_create(matmul_worker, (void*)&thread_data[t]);
+        
+        current_row = thread_data[t].end_row;
+    }
+    
+    // Wait for all threads to complete
+    for (int t = 0; t < NUM_THREADS; t++) {
+        thread_join(threads[t]);
     }
     
     uint64_t end = gettime();
     g_bench.matmul_cycles += (end - start);
+}
+
+
+
+
+// Thread data structure for attention
+typedef struct {
+    int head_start;
+    int head_end;
+    int n_heads;
+    int head_size;
+    int pos;
+    int seq_len;
+    int kv_mul;
+    float* q;
+    float* att;
+    float* xb;
+    float* key_cache;
+    float* value_cache;
+    int loff;
+} AttentionThreadData;
+
+// Worker function for attention threads (calls parallel softmax)
+void attention_worker(void* arg) {
+    AttentionThreadData* data = (AttentionThreadData*)arg;
+    
+    for (int h = data->head_start; h < data->head_end; h++) {
+        float* q = data->q + h * data->head_size;
+        float* att = data->att + h * data->seq_len;
+        
+        // Calculate attention scores for this head
+        for (int t = 0; t <= data->pos; t++) {
+            float* k = data->key_cache + data->loff + t * (data->head_size * data->n_heads / data->kv_mul) + 
+                       (h / data->kv_mul) * data->head_size;
+            float score = 0.0f;
+            for (int i = 0; i < data->head_size; i++) {
+                score += q[i] * k[i];
+            }
+            score /= xv6_sqrtf(data->head_size);
+            att[t] = score;
+        }
+        
+        // Apply softmax on attention scores (this now uses parallel softmax internally)
+        softmax(att, data->pos + 1);
+        
+        // Weighted sum of values
+        float* xb = data->xb + h * data->head_size;
+        memset(xb, 0, data->head_size * sizeof(float));
+        for (int t = 0; t <= data->pos; t++) {
+            float* v = data->value_cache + data->loff + t * (data->head_size * data->n_heads / data->kv_mul) + 
+                       (h / data->kv_mul) * data->head_size;
+            float a = att[t];
+            for (int i = 0; i < data->head_size; i++) {
+                xb[i] += a * v[i];
+            }
+        }
+    }
+    
+    thread_exit();
+}
+
+// Thread data structure for SwiGLU
+typedef struct {
+    float* hb;
+    float* hb2;
+    int start_idx;
+    int end_idx;
+} SwiGLUThreadData;
+
+// Worker function for SwiGLU threads
+void swiglu_worker(void* arg) {
+    SwiGLUThreadData* data = (SwiGLUThreadData*)arg;
+    
+    for (int i = data->start_idx; i < data->end_idx; i++) {
+        float val = data->hb[i];
+        val *= (1.0f / (1.0f + xv6_expf(-val)));
+        val *= data->hb2[i];
+        data->hb[i] = val;
+    }
+    
+    thread_exit();
 }
 
 // ---------- forward pass ----------
@@ -520,29 +873,47 @@ float* forward(Transformer* transformer, int token, int pos) {
 
         // MILESTONE 5 TARGET: multihead attention
         // #pragma omp parallel for private(h)
+
+        // Parallelized multihead attention
+               // Parallelized multihead attention with parallel softmax
+        #define NUM_ATTN_THREADS NUM_THREADS
+        int attn_threads[NUM_ATTN_THREADS];
+        AttentionThreadData attn_data[NUM_ATTN_THREADS];
+        
         uint64_t attn_start = gettime();
-        for (int h = 0; h < p->n_heads; h++) {
-            float* q = s->q + h * head_size;
-            float* att = s->att + h * p->seq_len;
-            for (int t = 0; t <= pos; t++) {
-                float* k = s->key_cache + loff + t * kv_dim + (h / kv_mul) * head_size;
-                float score = 0.0f;
-                for (int i = 0; i < head_size; i++) score += q[i] * k[i];
-                score /= xv6_sqrtf(head_size);
-                att[t] = score;
-            }
-            softmax(att, pos + 1);
-            float* xb = s->xb + h * head_size;
-            memset(xb, 0, head_size * sizeof(float));
-            for (int t = 0; t <= pos; t++) {
-                float* v = s->value_cache + loff + t * kv_dim + (h / kv_mul) * head_size;
-                float a = att[t];
-                for (int i = 0; i < head_size; i++) xb[i] += a * v[i];
-            }
+        
+        int heads_per_thread = p->n_heads / NUM_ATTN_THREADS;
+        int remaining_heads = p->n_heads % NUM_ATTN_THREADS;
+        
+        int current_head = 0;
+        for (int t = 0; t < NUM_ATTN_THREADS; t++) {
+            attn_data[t].head_start = current_head;
+            attn_data[t].head_end = current_head + heads_per_thread + (t < remaining_heads ? 1 : 0);
+            attn_data[t].n_heads = p->n_heads;
+            attn_data[t].head_size = head_size;
+            attn_data[t].pos = pos;
+            attn_data[t].seq_len = p->seq_len;
+            attn_data[t].kv_mul = kv_mul;
+            attn_data[t].q = s->q;
+            attn_data[t].att = s->att;
+            attn_data[t].xb = s->xb;
+            attn_data[t].key_cache = s->key_cache;
+            attn_data[t].value_cache = s->value_cache;
+            attn_data[t].loff = loff;
+            
+            attn_threads[t] = thread_create(attention_worker, (void*)&attn_data[t]);
+            current_head = attn_data[t].head_end;
         }
+        
+        // Wait for all attention threads
+        for (int t = 0; t < NUM_ATTN_THREADS; t++) {
+            thread_join(attn_threads[t]);
+        }
+        
         uint64_t attn_end = gettime();
         g_bench.attention_cycles += (attn_end - attn_start);
 
+        // Continue with output projection (this line should already exist)
         matmul(s->xb2, s->xb, w->wo + l*dim*dim, dim, dim);
         for (int i = 0; i < dim; i++) x[i] += s->xb2[i];
 
@@ -553,16 +924,53 @@ float* forward(Transformer* transformer, int token, int pos) {
         matmul(s->hb2, s->xb, w->w3 + l*dim*hidden_dim, dim, hidden_dim);
 
         // SwiGLU activation
-        uint64_t swiglu_start = gettime();
-        for (int i = 0; i < hidden_dim; i++) {
-            float val = s->hb[i];
-            val *= (1.0f / (1.0f + xv6_expf(-val)));
-            val *= s->hb2[i];
-            s->hb[i] = val;
+	  // Parallelized SwiGLU activation
+        #define NUM_SWIGLU_THREADS 2
+// Parallelized SwiGLU activation
+        if (hidden_dim >= 512) {  // Only parallelize for large dimensions
+            int swiglu_threads[NUM_SWIGLU_THREADS];
+            SwiGLUThreadData swiglu_data[NUM_SWIGLU_THREADS];
+            
+            uint64_t swiglu_start = gettime();
+            
+            int items_per_thread = hidden_dim / NUM_SWIGLU_THREADS;
+            int remaining_items = hidden_dim % NUM_SWIGLU_THREADS;
+            
+            int current_idx = 0;
+            for (int t = 0; t < NUM_SWIGLU_THREADS; t++) {
+                swiglu_data[t].hb = s->hb;
+                swiglu_data[t].hb2 = s->hb2;
+                swiglu_data[t].start_idx = current_idx;
+                swiglu_data[t].end_idx = current_idx + items_per_thread + (t < remaining_items ? 1 : 0);
+                
+                swiglu_threads[t] = thread_create(swiglu_worker, (void*)&swiglu_data[t]);
+                if (swiglu_threads[t] < 0) {
+                    xputs(2, "swiglu thread creation failed\n");
+                    exit(1);
+                }
+                
+                current_idx = swiglu_data[t].end_idx;
+            }
+            
+            for (int t = 0; t < NUM_SWIGLU_THREADS; t++) {
+                thread_join(swiglu_threads[t]);
+            }
+            
+            uint64_t swiglu_end = gettime();
+            g_bench.activation_cycles += (swiglu_end - swiglu_start);
+        } else {
+            // Serial version for small hidden_dim
+            uint64_t swiglu_start = gettime();
+            for (int i = 0; i < hidden_dim; i++) {
+                float val = s->hb[i];
+                val *= (1.0f / (1.0f + xv6_expf(-val)));
+                val *= s->hb2[i];
+                s->hb[i] = val;
+            }
+            uint64_t swiglu_end = gettime();
+            g_bench.activation_cycles += (swiglu_end - swiglu_start);
         }
-        uint64_t swiglu_end = gettime();
-        g_bench.activation_cycles += (swiglu_end - swiglu_start);
-
+       
         matmul(s->xb, s->hb, w->w2 + l*dim*hidden_dim, hidden_dim, dim);
         uint64_t ffn_end = gettime();
         g_bench.ffn_cycles += (ffn_end - ffn_start);
