@@ -8,6 +8,8 @@
 
 #define NUM_THREADS 3
 
+int bench_mutex;
+
 // Forward declarations
 static void xputs(int fd, const char *s);
 static char* itoa_simple(int value, char *buf, int bufsize);
@@ -628,7 +630,7 @@ void softmax(float* x, int size) {
         for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
             thread_join(threads[t]);
             
-            // Use mutex to safely update global max
+          
             if (data[t].local_max > max_val) {
                 max_val = data[t].local_max;
             }
@@ -652,7 +654,7 @@ void softmax(float* x, int size) {
         for (int t = 0; t < NUM_SOFTMAX_THREADS; t++) {
             thread_join(threads[t]);
             
-            // Use mutex to safely accumulate global sum
+            
             sum += data[t].local_sum;
         }
         
@@ -676,7 +678,9 @@ void softmax(float* x, int size) {
     
     uint64_t end = gettime();
     
-    g_bench.activation_cycles += (end - start);
+   mutex_lock(&bench_mutex);
+  g_bench.activation_cycles += (end - start);
+  mutex_unlock(&bench_mutex);
 }
 
 // Parallelized matmul() function
@@ -1299,6 +1303,9 @@ void generate(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, 
 int main(int argc, char *argv[]) {
     // Initialize benchmarking
     bench_init();
+
+// Initialize mutex for benchmark counters (because multiple softmax can run in parallel)
+    mutex_init(&bench_mutex);
     
     char *checkpoint_path = "model.bin";
     int steps = 50;
