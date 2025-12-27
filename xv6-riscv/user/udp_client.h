@@ -17,7 +17,7 @@
 #define TIMEOUT_COUNT    100000000
 
 // FIX: Use the correct IP format - split into octets
-#define SERVER_IP (192 << 24 | 168 << 16 | 100 << 8 | 10) // 192.168.100.10
+#define SERVER_IP (192 << 24 | 168 << 16 | 100 << 8 | 7) // 192.168.100.7
 #define SERVER_PORT 9999
 #define CLIENT_PORT 8888
 

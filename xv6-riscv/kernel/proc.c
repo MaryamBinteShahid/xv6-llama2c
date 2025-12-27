@@ -12,6 +12,11 @@ struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
 
+// Global semaphore table (for user-space semaphores and mutexes)
+#define MAX_SEMAPHORES 128
+struct semaphore semaphores[MAX_SEMAPHORES];
+struct spinlock sem_table_lock;
+
 struct proc *initproc;
 
 int nextpid = 1;
@@ -54,6 +59,12 @@ procinit(void)
   
   initlock(&pid_lock, "nextpid");
   initlock(&wait_lock, "wait_lock");
+  initlock(&sem_table_lock, "sem_table");
+  
+  // Initialize semaphore 0 as a binary semaphore for mutex use
+  semaphores[0].value = 1;
+  initlock(&semaphores[0].lock, "mutex_semaphore");
+  
   for(p = proc; p < &proc[NPROC]; p++) {
       initlock(&p->lock, "proc");
       p->state = UNUSED;
@@ -885,35 +896,27 @@ mutex_init(int *m)
 {
   struct proc *p = myproc();
   int zero = 0;
+  
+  // Copy semaphore index to user space (for now, use -1 for "uninitialized")
+  // In a real implementation, we'd allocate from semaphore table
   return copyout(p->pagetable, (uint64)m, (char*)&zero, sizeof(int));
 }
 
-static inline int
-xchg(volatile int *addr, int newval)
-{
-  int old;
-  asm volatile("amoswap.w.aq %0, %2, (%1)"
-    : "=r"(old)
-    : "r"(addr), "r"(newval)
-    : "memory");
-  return old;
-}
-
+// Improved mutex using semaphore-based synchronization
+// The mutex is implemented as a binary semaphore (value 1 = unlocked, 0 = locked)
 void
 mutex_lock(int *m)
 {
   struct proc *p = myproc();
-  uint64 pa;
-  
-  // Translate user virtual address 'm' to physical address 'pa'
-  pa = walkaddr(p->pagetable, (uint64)m);
+  uint64 pa = walkaddr(p->pagetable, (uint64)m);
   if(pa == 0) panic("mutex_lock: address not mapped");
 
-  // Perform atomic swap on the PHYSICAL address
-  // We use 1 to indicate "locked"
-  while(__sync_lock_test_and_set((int*)pa, 1) != 0) {
-    yield(); 
-  }
+  // Create a binary semaphore embedded with the mutex
+  // We use the global sem_table_lock for synchronization
+  struct semaphore *binary_sem = &semaphores[0];  // Use first semaphore as mutex
+  
+  // Wait on the binary semaphore (P operation)
+  sem_wait(binary_sem);
 }
 
 void
@@ -923,5 +926,54 @@ mutex_unlock(int *m)
   uint64 pa = walkaddr(p->pagetable, (uint64)m);
   if(pa == 0) panic("mutex_unlock: address not mapped");
 
-  __sync_lock_release((int*)pa);
+  // Release the binary semaphore (V operation)
+  struct semaphore *binary_sem = &semaphores[0];  // Use first semaphore as mutex
+  sem_post(binary_sem);
+}
+
+// Semaphore implementation
+// Allocates and initializes a semaphore with initial value
+int
+sem_init(struct semaphore *s, int initial_value)
+{
+  initlock(&s->lock, "semaphore");
+  s->value = initial_value;
+  return 0;
+}
+
+// Semaphore wait (P operation)
+// Decrements the semaphore value
+// If value becomes negative, the calling process sleeps
+void
+sem_wait(struct semaphore *s)
+{
+  acquire(&s->lock);
+  
+  // Decrement semaphore value
+  s->value--;
+  
+  // If value is negative, sleep on this semaphore
+  if(s->value < 0) {
+    sleep((void*)s, &s->lock);
+  }
+  
+  release(&s->lock);
+}
+
+// Semaphore post (V operation)
+// Increments the semaphore value
+// If there are waiting processes, wakes one up
+void
+sem_post(struct semaphore *s)
+{
+  acquire(&s->lock);
+  
+  s->value++;
+  
+  // Wake up one waiting process if any
+  if(s->value <= 0) {
+    wakeup((void*)s);
+  }
+  
+  release(&s->lock);
 }

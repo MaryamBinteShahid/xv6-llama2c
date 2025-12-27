@@ -88,6 +88,13 @@ struct trapframe {
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+// Semaphore structure
+struct semaphore {
+  struct spinlock lock;
+  int value;           // Semaphore counter
+  char name[16];       // For debugging
+};
+
 // Per-process state
 struct proc {
   struct spinlock lock;

@@ -44,3 +44,6 @@
 #define SYS_mutex_init    39
 #define SYS_mutex_lock    40
 #define SYS_mutex_unlock  41
+#define SYS_sem_init      42
+#define SYS_sem_wait      43
+#define SYS_sem_post      44

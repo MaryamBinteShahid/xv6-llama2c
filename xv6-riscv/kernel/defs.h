@@ -10,6 +10,7 @@ struct pipe;
 struct proc;
 struct spinlock;
 struct sleeplock;
+struct semaphore;
 struct stat;
 struct superblock;
 #ifdef LAB_LOCK
@@ -115,6 +116,9 @@ void            thread_exit(void);
 int             mutex_init(int*);
 void            mutex_lock(int*);
 void            mutex_unlock(int*);
+int             sem_init(struct semaphore*, int);
+void            sem_wait(struct semaphore*);
+void            sem_post(struct semaphore*);
 
 // swtch.S
 void            swtch(struct context*, struct context*);

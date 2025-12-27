@@ -177,3 +177,41 @@ sys_mutex_unlock(void)
   mutex_unlock((int*)addr);
   return 0;
 }
+
+// Semaphore syscalls
+uint64
+sys_sem_init(void)
+{
+  uint64 addr;
+  int initial_value;
+  
+  argaddr(0, &addr);
+  argint(1, &initial_value);
+  
+  struct semaphore *s = (struct semaphore*)addr;
+  return sem_init(s, initial_value);
+}
+
+uint64
+sys_sem_wait(void)
+{
+  uint64 addr;
+  
+  argaddr(0, &addr);
+  
+  struct semaphore *s = (struct semaphore*)addr;
+  sem_wait(s);
+  return 0;
+}
+
+uint64
+sys_sem_post(void)
+{
+  uint64 addr;
+  
+  argaddr(0, &addr);
+  
+  struct semaphore *s = (struct semaphore*)addr;
+  sem_post(s);
+  return 0;
+}
